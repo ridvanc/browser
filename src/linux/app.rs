@@ -3,10 +3,11 @@
 //! GTK geri çağrıları iç içe gelebilir (bir sekmeyi kapatmak başka birini seçtirir).
 //! Bu yüzden tek kural var: bir `RefCell` ödünç alınmışken GTK/WebKit çağrılmaz.
 
-use crate::ffi::*;
+use super::ffi::*;
 use crate::store::{self, Page, Paths, Settings};
 use crate::watch::{self, Watch};
-use crate::{address, api, ram, sleep, start, ui, web};
+use super::{api, start, ui, web};
+use crate::{address, ram, sleep};
 use std::cell::{Cell, RefCell};
 
 /// Pencerenin parçaları. Pencere kurulana kadar hepsi null.

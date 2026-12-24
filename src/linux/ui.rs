@@ -1,15 +1,16 @@
 //! Pencere: araç çubuğu, sekmeler, başlangıç ekranı ve klavye kısayolları.
 //! Arayüz bilerek yereldir; web ile yazılsaydı her pencere fazladan bir WebKit süreci isterdi.
 
-use crate::app::{App, Ui, app, close_later, now};
-use crate::ffi::*;
-use crate::web::{self, ALT, CONTROL, SHIFT};
-use crate::{address, api, commands, ram, start, store};
+use super::app::{App, Ui, app, close_later, now};
+use super::ffi::*;
+use super::web::{self, ALT, CONTROL, SHIFT};
+use super::{api, commands, start};
+use crate::{address, catalog, ram, store};
 
-const DARK: &str = include_str!("../assets/koyu.css");
-const LIGHT: &str = include_str!("../assets/acik.css");
-const STYLE: &str = include_str!("../assets/stil.css");
-const LOGO: &str = include_str!("../assets/tuy.svg");
+const DARK: &str = include_str!("../../assets/koyu.css");
+const LIGHT: &str = include_str!("../../assets/acik.css");
+const STYLE: &str = include_str!("../../assets/stil.css");
+const LOGO: &str = include_str!("../../assets/tuy.svg");
 
 pub const HORIZONTAL: i32 = 0;
 pub const VERTICAL: i32 = 1;
@@ -660,7 +661,7 @@ extern "C" fn on_menu(_: P, data: P) {
         let column = gtk_box_new(VERTICAL, 1);
         add_class(column, "anamenu");
         for name in MENU {
-            let Some((_, meaning, key)) = commands::LIST.iter().find(|(n, _, _)| *n == name) else {
+            let Some((_, meaning, key)) = catalog::LIST.iter().find(|(n, _, _)| *n == name) else {
                 gtk_box_pack_start(column, gtk_separator_new(HORIZONTAL), 0, 0, 4);
                 continue;
             };

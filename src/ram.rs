@@ -24,6 +24,7 @@ pub fn measure(root: u32) -> Vec<Process> {
     found
 }
 
+#[cfg_attr(not(gtk), allow(dead_code))]
 pub fn total_mb(processes: &[Process]) -> u64 {
     processes.iter().map(|p| p.kb).sum::<u64>() / 1024
 }
@@ -65,6 +66,7 @@ fn children(pid: u32) -> Vec<u32> {
     all
 }
 
+#[cfg_attr(not(gtk), allow(dead_code))]
 /// Bu makinede verilen portu dinleyen biri var mı?
 pub fn is_listening(port: u16) -> bool {
     listeners().iter().any(|(listening, _)| *listening == port)

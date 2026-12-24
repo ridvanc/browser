@@ -1,16 +1,17 @@
 //! WebKit: bellek ayarları, görünüm oluşturma ve sayfadan gelen olaylar.
 
-use crate::app::{App, Tab, app, close_later, now};
-use crate::ffi::*;
-use crate::{address, blocker, store, ui};
+use super::app::{App, Tab, app, close_later, now};
+use super::ffi::*;
+use super::ui;
+use crate::{address, blocker, store};
 
-const TRACKER: &str = include_str!("../assets/takip.js");
-const JSON_VIEW: &str = include_str!("../assets/json.js");
+const TRACKER: &str = include_str!("../../assets/takip.js");
+const JSON_VIEW: &str = include_str!("../../assets/json.js");
 
-const READER: &str = include_str!("../assets/oku.js");
-const NIGHT: &str = include_str!("../assets/gece.css");
+const READER: &str = include_str!("../../assets/oku.js");
+const NIGHT: &str = include_str!("../../assets/gece.css");
 
-const ERROR_PAGE: &str = include_str!("../assets/hata.html");
+const ERROR_PAGE: &str = include_str!("../../assets/hata.html");
 
 const MOBILE_AGENT: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
 

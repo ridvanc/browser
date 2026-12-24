@@ -21,6 +21,7 @@ pub fn domains(texts: &[&str]) -> Vec<String> {
     all
 }
 
+#[cfg_attr(not(any(gtk, target_os = "macos")), allow(dead_code))]
 pub fn rules(domains: &[String]) -> String {
     let mut out = String::from("[");
     for (i, domain) in domains.iter().enumerate() {
@@ -35,6 +36,22 @@ pub fn rules(domains: &[String]) -> String {
     out
 }
 
+/// Alan adı ya da üst alan adlarından biri listede mi? `domains` sıralı olmalıdır (bkz. `domains`).
+#[cfg(any(windows, test))]
+pub fn blocks(domains: &[String], host: &str) -> bool {
+    let mut rest = host;
+    loop {
+        if domains.binary_search_by(|d| d.as_str().cmp(rest)).is_ok() {
+            return true;
+        }
+        match rest.split_once('.') {
+            Some((_, parent)) => rest = parent,
+            None => return false,
+        }
+    }
+}
+
+#[cfg_attr(not(any(gtk, target_os = "macos")), allow(dead_code))]
 /// Liste değişince değişen ad: derlenmiş kurallar ancak o zaman yeniden derlenir.
 pub fn identifier(rules: &str) -> String {
     let mut hash = 0xcbf2_9ce4_8422_2325u64; // FNV-1a
@@ -57,6 +74,15 @@ mod tests {
             r#"[{"trigger":{"url-filter":"^[a-z]+://([^/]+\\.)?a\\.com[:/]","load-type":["third-party"]},"action":{"type":"block"}}]"#
         );
         assert_eq!(rules(&[]), "[]");
+    }
+
+    #[test]
+    fn subdomains_are_blocked() {
+        let list = domains(&["b.com\na.test\n"]);
+        assert!(blocks(&list, "b.com"));
+        assert!(blocks(&list, "x.y.b.com"));
+        assert!(!blocks(&list, "ab.com"));
+        assert!(!blocks(&list, "com"));
     }
 
     #[test]

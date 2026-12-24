@@ -1,17 +1,16 @@
 //! API istemcisi: Postman'in en çok kullanılan kısmı, ek süreç açmadan.
 //! HTTP için WebKit'in zaten yüklediği libsoup kullanılır.
 
-use crate::app::{App, app};
+use super::app::{App, app};
 use crate::curl::{self, Request};
-use crate::ffi::*;
-use crate::ui::{HORIZONTAL, VERTICAL, add_class, label};
-use crate::{address, store, ui, web};
+use super::ffi::*;
+use super::ui::{HORIZONTAL, VERTICAL, add_class, label};
+use super::{ui, web};
+use crate::{address, store};
 use std::cell::Cell;
 
 const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
-/// Bundan uzun yanıtın yalnızca başı gösterilir
-const SHOWN_BYTES: usize = 1_000_000;
 
 struct Screen {
     app: P,
@@ -104,6 +103,7 @@ pub fn build(app: &App) -> P {
         on2(url, c("activate").as_ptr(), on_send, data, NULL, 0);
         on2(url, c("changed").as_ptr(), on_url_typed, data, NULL, 0);
         on2(copy, c("clicked").as_ptr(), on_copy, data, NULL, 0);
+        ask3(url, c("key-press-event").as_ptr(), on_body_key, data, NULL, 0);
         ask3(body, c("key-press-event").as_ptr(), on_body_key, data, NULL, 0);
         ask3(headers, c("key-press-event").as_ptr(), on_body_key, data, NULL, 0);
         on2(column, c("destroy").as_ptr(), on_destroy, data, NULL, 0);
@@ -335,7 +335,7 @@ fn show_answer(screen: &Screen, message: P, bytes: P) {
         let mut len = 0usize;
         let start = g_bytes_get_data(bytes, &mut len);
         let class = if code < 300 { "iyi" } else if code < 400 { "orta" } else { "kotu" };
-        show_status(screen, &format!("{code} {reason}   ·   {millis} ms   ·   {}", size(len)), class);
+        show_status(screen, &format!("{code} {reason}   ·   {millis} ms   ·   {}", curl::size(len)), class);
 
         let lines = Box::into_raw(Box::new(String::new()));
         soup_message_headers_foreach(soup_message_get_response_headers(message), on_header, lines as P);
@@ -343,47 +343,11 @@ fn show_answer(screen: &Screen, message: P, bytes: P) {
         set_text(screen.response_headers, lines.trim_end());
 
         let all: &[u8] = if start.is_null() { &[] } else { std::slice::from_raw_parts(start, len) };
-        set_text(screen.response, &readable(all));
+        set_text(screen.response, &curl::readable(all));
     }
 }
 
 extern "C" fn on_header(name: S, value: S, lines: P) {
     let lines = unsafe { &mut *(lines as *mut String) };
     lines.push_str(&format!("{}: {}\n", text(name), text(value)));
-}
-
-fn size(bytes: usize) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KB", bytes as f64 / 1024.0)
-    } else {
-        format!("{:.1} MB", bytes as f64 / 1024.0 / 1024.0)
-    }
-}
-
-fn readable(bytes: &[u8]) -> String {
-    if bytes.iter().take(4096).any(|b| *b == 0) {
-        return format!("(ikili veri, {})", size(bytes.len()));
-    }
-    if bytes.len() > SHOWN_BYTES {
-        let start = String::from_utf8_lossy(&bytes[..SHOWN_BYTES]).to_string();
-        return format!("{start}\n\n… yanıtın yalnızca başı gösteriliyor ({})", size(bytes.len()));
-    }
-    let text = String::from_utf8_lossy(bytes).to_string();
-    curl::pretty_json(&text).unwrap_or(text)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bodies_are_readable() {
-        assert_eq!(readable(b"[1]"), "[\n  1\n]");
-        assert_eq!(readable("düz".as_bytes()), "düz");
-        assert_eq!(readable(b"\x89PNG\0\0"), "(ikili veri, 6 B)");
-        assert!(readable(&vec![b'a'; SHOWN_BYTES + 5]).contains("yalnızca başı"));
-        assert_eq!(size(1536), "1.5 KB");
-    }
 }

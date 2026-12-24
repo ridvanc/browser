@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="tr" data-tema="{tema}" data-sistem="{sistem}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src http: https: data:">
+<meta name="referrer" content="no-referrer">
+<title>Tüy</title>
+<style>/*STIL*/</style>
+</head>
+<body>
+<header id="ust">
+  <button id="geri" data-simge="geri" title="Geri"></button>
+  <button id="ileri" data-simge="ileri" title="İleri"></button>
+  <button id="yenile" data-simge="yenile" title="Yenile"></button>
+  <div id="kutu">
+    <span id="kilit"></span>
+    <input id="adres" spellcheck="false" autocomplete="off" placeholder="Adres, arama, :3000 ya da &gt;komut">
+    <button id="yildiz" data-simge="yildiz" title="Yer imi"></button>
+    <i id="ilerleme" hidden></i>
+  </div>
+  <button id="ram" title="RAM dökümü">… MB</button>
+  <button id="menu" data-simge="menu" title="Menü"></button>
+</header>
+<ul id="oneriler" hidden></ul>
+<main>
+  <nav id="sekmeler"></nav>
+  <section id="alan">
+    <div id="bos" class="ekran" hidden>
+      <div class="orta-sutun">
+        <div class="marka"><!--SIMGE--><div><h1>Tüy</h1><p class="soluk" id="altyazi"></p></div></div>
+        <div id="sunucu-bolumu" hidden><h2>Çalışan sunucular</h2><div id="sunucular" class="kartlar"></div></div>
+        <div id="imler-bolumu" hidden><h2>Yer imleri</h2><div id="imler" class="kartlar"></div></div>
+        <div id="ziyaret-bolumu" hidden><h2>Son ziyaretler</h2><div id="ziyaretler" class="kartlar"></div></div>
+        <h2>İş gören kısayollar</h2>
+        <div id="ipuclari"></div>
+      </div>
+    </div>
+    <div id="api" class="ekran" hidden>
+      <div class="satir">
+        <select id="yontem"><option>GET<option>POST<option>PUT<option>PATCH<option>DELETE<option>HEAD<option>OPTIONS</select>
+        <input id="istek-adresi" spellcheck="false" autocomplete="off" placeholder=":3000/api ya da https://… (cURL komutu da yapıştırabilirsin)">
+        <button id="gonder" class="birincil">Gönder</button>
+        <button id="curl">cURL kopyala</button>
+      </div>
+      <div class="iki">
+        <div class="sutun">
+          <label for="basliklar">Başlıklar</label>
+          <textarea id="basliklar" spellcheck="false" placeholder="Authorization: Bearer …"></textarea>
+          <label for="govde">Gövde</label>
+          <textarea id="govde" spellcheck="false" placeholder='{"ad": "değer"}'></textarea>
+        </div>
+        <div class="sutun">
+          <p id="yanit-durumu" class="soluk">Yanıt burada görünecek. Göndermek için Ctrl+Enter.</p>
+          <details id="yanit-basliklari" hidden><summary>Yanıt başlıkları</summary><pre></pre></details>
+          <pre id="yanit" tabindex="0"></pre>
+        </div>
+      </div>
+    </div>
+    <div id="hata" class="ekran" hidden>
+      <div class="orta-sutun dar"><h1></h1><p class="soluk"></p><p><code></code></p><button id="yeniden" class="birincil">Yeniden dene</button></div>
+    </div>
+    <div id="metin" class="ekran" hidden><pre tabindex="0"></pre></div>
+  </section>
+  <aside id="panel" hidden>
+    <div class="panel-bas"><b id="panel-adi"></b><button id="panel-kapat" data-simge="kapat" title="Kapat (Esc)"></button></div>
+    <div id="panel-menu" hidden></div>
+    <div id="panel-ram" hidden></div>
+    <textarea id="panel-not" hidden spellcheck="false" placeholder="Kendiliğinden kaydedilir"></textarea>
+  </aside>
+</main>
+<footer id="alt">
+  <div id="sor" hidden><span></span><button class="birincil" id="sor-ac">Aç</button><button id="sor-kapat">Vazgeç</button></div>
+  <div id="bul" hidden>
+    <input id="bul-metin" spellcheck="false" autocomplete="off" placeholder="Sayfada bul">
+    <button id="bul-onceki" data-simge="yukari" title="Önceki"></button>
+    <button id="bul-sonraki" data-simge="asagi" title="Sonraki"></button>
+    <button id="bul-kapat" data-simge="kapat" title="Kapat (Esc)"></button>
+  </div>
+  <div id="bildirim" hidden></div>
+</footer>
+<script>/*BETIK*/</script>
+</body>
+</html>

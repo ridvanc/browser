@@ -275,6 +275,33 @@ fn new_line(out: &mut String, depth: usize) {
     }
 }
 
+/// Bundan uzun yanıtın yalnızca başı gösterilir
+const SHOWN_BYTES: usize = 1_000_000;
+
+/// Okunur boyut: 1536 -> "1.5 KB"
+pub fn size(bytes: usize) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / 1024.0 / 1024.0)
+    }
+}
+
+/// Yanıt gövdesini gösterilecek metne çevirir: JSON girintilenir, ikili veri özetlenir.
+pub fn readable(bytes: &[u8]) -> String {
+    if bytes.iter().take(4096).any(|b| *b == 0) {
+        return format!("(ikili veri, {})", size(bytes.len()));
+    }
+    if bytes.len() > SHOWN_BYTES {
+        let start = String::from_utf8_lossy(&bytes[..SHOWN_BYTES]).to_string();
+        return format!("{start}\n\n… yanıtın yalnızca başı gösteriliyor ({})", size(bytes.len()));
+    }
+    let text = String::from_utf8_lossy(bytes).to_string();
+    pretty_json(&text).unwrap_or(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +365,14 @@ mod tests {
         for broken in ["merhaba", "{\"a\":1", "[1}", "[\"a]"] {
             assert!(pretty_json(broken).is_none(), "{broken}");
         }
+    }
+
+    #[test]
+    fn bodies_are_readable() {
+        assert_eq!(readable(b"[1]"), "[\n  1\n]");
+        assert_eq!(readable("düz".as_bytes()), "düz");
+        assert_eq!(readable(b"\x89PNG\0\0"), "(ikili veri, 6 B)");
+        assert!(readable(&vec![b'a'; SHOWN_BYTES + 5]).contains("yalnızca başı"));
+        assert_eq!(size(1536), "1.5 KB");
     }
 }

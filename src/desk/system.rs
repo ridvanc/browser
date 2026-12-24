@@ -1,0 +1,361 @@
+//! İşletim sistemine sorulanlar: bellek, açık portlar, başka uygulamada açma, tek pencere.
+
+use crate::store::{self, Paths};
+use std::hash::{BuildHasher, Hasher};
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::time::Duration;
+
+pub struct Process {
+    pub name: String,
+    pub kb: u64,
+}
+
+pub use platform::{measure, open_external};
+
+pub fn is_listening(port: u16) -> bool {
+    platform::is_listening(port)
+}
+
+/// Yazılımcının başlattığı sunucular: (port, program). Sistem hizmetleri elenir.
+pub fn dev_servers() -> Vec<(u16, String)> {
+    // Veritabanları ve benzerleri: tarayıcıda açılacak bir şey göstermezler
+    const NOT_HTTP: &[u16] = &[1433, 1521, 3306, 3389, 5040, 5357, 5432, 5671, 5672, 6379, 7680, 11211, 27017];
+    const SYSTEM: &[&str] = &["svchost", "system", "lsass", "wininit", "services", "spoolsv", "rapportd", "controlce", "controlcenter", "tuy"];
+    let mut found = platform::listeners();
+    // 32768 ve üstü çoğunlukla geçici portlardır
+    found.retain(|(port, name)| {
+        *port >= 1024 && *port < 32768 && !NOT_HTTP.contains(port) && !SYSTEM.contains(&name.to_lowercase().as_str())
+    });
+    found.sort();
+    found.dedup_by_key(|(port, _)| *port);
+    found.truncate(12);
+    found
+}
+
+// --- Tek pencere ---
+//
+// Açık olan Tüy yalnızca bu makineden erişilen bir kapı dinler. Kapının numarası ile parolası,
+// yalnızca bu kullanıcının okuyabildiği veri klasöründedir.
+
+const MESSAGE_LIMIT: u64 = 64 * 1024;
+
+fn door(paths: &Paths) -> std::path::PathBuf {
+    paths.data.join("kapi")
+}
+
+/// Çalışan pencereye satırları iletir. Çalışan yoksa `None`.
+pub fn send(paths: &Paths, lines: &[String]) -> Option<String> {
+    let text = store::load(&door(paths));
+    let (port, token) = text.trim().split_once(' ')?;
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port.parse::<u16>().ok()?));
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(500)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    stream.write_all(format!("{token}\n{}", lines.join("\n")).as_bytes()).ok()?;
+    stream.shutdown(Shutdown::Write).ok()?;
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).ok()?;
+    answer.strip_prefix("tuy\n").map(|a| a.to_string())
+}
+
+/// `handle` gelen satırlarla çağrılır, döndürdüğü metin yanıt olur.
+pub fn listen(paths: &Paths, handle: impl Fn(Vec<String>) -> String + Send + 'static) {
+    let Ok(listener) = TcpListener::bind(("127.0.0.1", 0)) else { return };
+    let Ok(address) = listener.local_addr() else { return };
+    let token = random();
+    store::save(&door(paths), &format!("{} {token}", address.port()));
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut text = String::new();
+            if (&stream).take(MESSAGE_LIMIT).read_to_string(&mut text).is_err() {
+                continue;
+            }
+            let mut lines = text.lines().map(|l| l.to_string());
+            if lines.next().as_deref() == Some(token.as_str()) {
+                let answer = handle(lines.collect());
+                let _ = stream.write_all(format!("tuy\n{answer}").as_bytes());
+            }
+        }
+    });
+}
+
+pub fn close_door(paths: &Paths) {
+    let _ = std::fs::remove_file(door(paths));
+}
+
+/// Standart kitaplığın karma anahtarları işletim sisteminin rastgele kaynağından gelir.
+fn random() -> String {
+    let mut out = String::new();
+    for _ in 0..2 {
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u64(out.len() as u64);
+        out.push_str(&format!("{:016x}", hasher.finish()));
+    }
+    out
+}
+
+// --- Windows ---
+
+#[cfg(windows)]
+mod platform {
+    use super::Process;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::NetworkManagement::IpHelper::{
+        GetExtendedTcpTable, MIB_TCP6TABLE_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+    };
+    use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX, PROCESS_MEMORY_COUNTERS_EX2,
+    };
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+
+    /// (süreç, üst süreç, ad)
+    fn processes() -> Vec<(u32, u32, String)> {
+        let mut all = Vec::new();
+        unsafe {
+            let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return all };
+            let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+            while more {
+                let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+                let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+                let name = name.strip_suffix(".exe").unwrap_or(&name).to_string();
+                all.push((entry.th32ProcessID, entry.th32ParentProcessID, name));
+                more = Process32NextW(snapshot, &mut entry).is_ok();
+            }
+            let _ = CloseHandle(snapshot);
+        }
+        all
+    }
+
+    /// Bu sürecin ve WebView2 süreçlerinin özel belleği (Görev Yöneticisi'nin gösterdiği sayı).
+    pub fn measure(_pages: &[&wry::WebView]) -> Vec<Process> {
+        let all = processes();
+        let mut found = Vec::new();
+        let mut queue = vec![std::process::id()];
+        while let Some(pid) = queue.pop() {
+            for (id, parent, name) in &all {
+                if *parent == pid && *id != pid && name.to_lowercase().contains("webview2") {
+                    queue.push(*id);
+                }
+                if *id == pid {
+                    found.push(Process { name: name.clone(), kb: private_kb(pid) });
+                }
+            }
+        }
+        found
+    }
+
+    fn private_kb(pid: u32) -> u64 {
+        unsafe {
+            let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return 0 };
+            let bytes = private_bytes(process);
+            let _ = CloseHandle(process);
+            bytes / 1024
+        }
+    }
+
+    unsafe fn private_bytes(process: HANDLE) -> u64 {
+        // Windows 10 22H2 ve sonrası özel çalışma kümesini doğrudan verir
+        let mut new = PROCESS_MEMORY_COUNTERS_EX2::default();
+        let size = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
+        if unsafe { GetProcessMemoryInfo(process, (&raw mut new).cast::<PROCESS_MEMORY_COUNTERS>(), size) }.is_ok() {
+            return new.PrivateWorkingSetSize as u64;
+        }
+        let mut old = PROCESS_MEMORY_COUNTERS_EX::default();
+        let size = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+        let _ = unsafe { GetProcessMemoryInfo(process, (&raw mut old).cast::<PROCESS_MEMORY_COUNTERS>(), size) };
+        old.PrivateUsage as u64
+    }
+
+    /// (port, süreç) çiftleri
+    fn ports() -> Vec<(u16, u32)> {
+        let mut found = Vec::new();
+        for family in [AF_INET.0 as u32, AF_INET6.0 as u32] {
+            let mut size = 0u32;
+            unsafe {
+                GetExtendedTcpTable(None, &mut size, false, family, TCP_TABLE_OWNER_PID_LISTENER, 0);
+                // Tablo iki çağrı arasında büyüyebilir; u64 hizayı sağlar
+                size += 4096;
+                let mut buffer = vec![0u64; size as usize / 8 + 1];
+                let table = buffer.as_mut_ptr();
+                if GetExtendedTcpTable(Some(table.cast()), &mut size, false, family, TCP_TABLE_OWNER_PID_LISTENER, 0) != 0 {
+                    continue;
+                }
+                // Port, ağ bayt sırasıyla alt 16 bittedir
+                let port = |raw: u32| u16::from_be(raw as u16);
+                if family == AF_INET.0 as u32 {
+                    let table = table.cast::<MIB_TCPTABLE_OWNER_PID>();
+                    let rows = std::slice::from_raw_parts((&raw const (*table).table).cast(), (*table).dwNumEntries as usize);
+                    let rows: &[windows::Win32::NetworkManagement::IpHelper::MIB_TCPROW_OWNER_PID] = rows;
+                    found.extend(rows.iter().map(|r| (port(r.dwLocalPort), r.dwOwningPid)));
+                } else {
+                    let table = table.cast::<MIB_TCP6TABLE_OWNER_PID>();
+                    let rows = std::slice::from_raw_parts((&raw const (*table).table).cast(), (*table).dwNumEntries as usize);
+                    let rows: &[windows::Win32::NetworkManagement::IpHelper::MIB_TCP6ROW_OWNER_PID] = rows;
+                    found.extend(rows.iter().map(|r| (port(r.dwLocalPort), r.dwOwningPid)));
+                }
+            }
+        }
+        found
+    }
+
+    pub fn is_listening(port: u16) -> bool {
+        ports().iter().any(|(p, _)| *p == port)
+    }
+
+    pub fn listeners() -> Vec<(u16, String)> {
+        let all = processes();
+        let name = |pid: u32| all.iter().find(|p| p.0 == pid).map(|p| p.2.clone()).unwrap_or_default();
+        ports().into_iter().map(|(port, pid)| (port, name(pid))).collect()
+    }
+
+    pub fn open_external(target: &str) {
+        unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    }
+}
+
+// --- macOS ---
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use super::Process;
+    use objc2::msg_send;
+    use objc2::runtime::NSObjectProtocol;
+    use std::ffi::c_void;
+    use wry::WebViewExtMacOS;
+
+    unsafe extern "C" {
+        fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut c_void) -> i32;
+        fn proc_name(pid: i32, buffer: *mut c_void, size: u32) -> i32;
+    }
+
+    /// WebKit süreçleri çocuğumuz değildir (launchd açar); numaralarını görünümlerin kendisinden alırız.
+    pub fn measure(pages: &[&wry::WebView]) -> Vec<Process> {
+        let mut pids = vec![std::process::id() as i32];
+        for page in pages {
+            let view = page.webview();
+            unsafe {
+                if view.respondsToSelector(objc2::sel!(_webProcessIdentifier)) {
+                    pids.push(msg_send![&view, _webProcessIdentifier]);
+                }
+                if view.respondsToSelector(objc2::sel!(_gpuProcessIdentifier)) {
+                    pids.push(msg_send![&view, _gpuProcessIdentifier]);
+                }
+                let store = view.configuration().websiteDataStore();
+                if store.respondsToSelector(objc2::sel!(_networkProcessIdentifier)) {
+                    pids.push(msg_send![&store, _networkProcessIdentifier]);
+                }
+            }
+        }
+        pids.sort();
+        pids.dedup();
+        pids.into_iter().filter(|pid| *pid > 0).map(|pid| Process { name: name(pid), kb: footprint(pid) / 1024 }).collect()
+    }
+
+    /// Etkinlik Monitörü'nün gösterdiği "bellek" (phys_footprint).
+    fn footprint(pid: i32) -> u64 {
+        // rusage_info_v0: 16 bayt kimlik, sonra u64'ler; sekizincisi ri_phys_footprint
+        let mut info = [0u64; 64];
+        if unsafe { proc_pid_rusage(pid, 0, info.as_mut_ptr().cast()) } != 0 {
+            return 0;
+        }
+        info[2 + 7]
+    }
+
+    fn name(pid: i32) -> String {
+        let mut buffer = [0u8; 256];
+        let len = unsafe { proc_name(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+        String::from_utf8_lossy(&buffer[..len.max(0) as usize]).to_string()
+    }
+
+    pub fn is_listening(port: u16) -> bool {
+        super::connects(port)
+    }
+
+    pub fn listeners() -> Vec<(u16, String)> {
+        let out = std::process::Command::new("/usr/sbin/lsof").args(["-nP", "-iTCP", "-sTCP:LISTEN", "-Fcn"]).output();
+        let Ok(out) = out else { return Vec::new() };
+        let (mut found, mut name) = (Vec::new(), String::new());
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            if let Some(command) = line.strip_prefix('c') {
+                name = command.to_string();
+            } else if let Some(port) = line.strip_prefix('n').and_then(|n| n.rsplit(':').next()?.parse::<u16>().ok()) {
+                found.push((port, name.clone()));
+            }
+        }
+        found
+    }
+
+    pub fn open_external(target: &str) {
+        let _ = std::process::Command::new("/usr/bin/open").arg(target).spawn();
+    }
+}
+
+#[cfg(not(windows))]
+fn connects(port: u16) -> bool {
+    let wait = Duration::from_millis(200);
+    let v4 = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let v6 = std::net::SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], port));
+    TcpStream::connect_timeout(&v4, wait).is_ok() || TcpStream::connect_timeout(&v6, wait).is_ok()
+}
+
+// --- Linux (yalnızca `--features masa` ile deneme) ---
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use super::Process;
+
+    pub fn measure(_pages: &[&wry::WebView]) -> Vec<Process> {
+        crate::ram::measure(std::process::id()).into_iter().map(|p| Process { name: p.name, kb: p.kb }).collect()
+    }
+
+    pub fn is_listening(port: u16) -> bool {
+        super::connects(port)
+    }
+
+    pub fn listeners() -> Vec<(u16, String)> {
+        crate::ram::dev_servers()
+    }
+
+    pub fn open_external(target: &str) {
+        let _ = std::process::Command::new("xdg-open").arg(target).spawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_window_reaches_the_first() {
+        let dir = std::env::temp_dir().join(format!("tuy-kapi-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = Paths { config: dir.clone(), data: dir.clone(), cache: dir.clone() };
+        assert_eq!(send(&paths, &["x".to_string()]), None);
+        listen(&paths, |lines| lines.join("|"));
+        assert_eq!(send(&paths, &["a".to_string(), "b c".to_string()]).as_deref(), Some("a|b c"));
+        // Yanlış parola yanıt almaz
+        let text = store::load(&door(&paths));
+        store::save(&door(&paths), &format!("{} yanlis", text.split(' ').next().unwrap()));
+        assert_eq!(send(&paths, &["a".to_string()]), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn sees_a_listening_port() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(is_listening(port));
+        drop(listener);
+        assert!(!is_listening(port));
+    }
+}

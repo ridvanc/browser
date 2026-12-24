@@ -50,7 +50,6 @@ unsafe extern "C" {
     pub fn g_spawn_command_line_sync(cmd: S, out: P, err: P, status: *mut i32, error: P) -> i32;
     pub fn g_setenv(name: S, value: S, overwrite: i32) -> i32;
     pub fn g_unsetenv(name: S);
-    pub fn g_chmod(path: S, mode: u32) -> i32;
     pub fn g_quark_to_string(quark: u32) -> S;
     pub fn eglQueryString(display: P, name: i32) -> S;
     pub fn g_set_prgname(name: S);

@@ -58,6 +58,30 @@ pub fn interpret(text: &str, searches: &[(String, String)]) -> Input {
     Input::Url(fill("https://duckduckgo.com/?q=%s", text))
 }
 
+/// Komut satırı değeri. Var olan dosya, aynı adlı siteden önce gelir.
+pub fn target(argument: &str, directory: &str, searches: &[(String, String)]) -> Option<String> {
+    let path = std::path::Path::new(directory).join(argument);
+    if path.exists() {
+        if let Input::Url(url) = interpret(&path.to_string_lossy(), &[]) {
+            return Some(url);
+        }
+    }
+    match interpret(argument, searches) {
+        Input::Url(url) => Some(url),
+        _ => None,
+    }
+}
+
+/// `file://` adresinin diskteki yolu; başka adreslerde `None`.
+pub fn file_path(url: &str) -> Option<String> {
+    let path = decode(url.strip_prefix("file://")?.split(['?', '#']).next()?);
+    // "/C:/x" -> "C:/x"
+    match path.as_bytes() {
+        [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => Some(path[1..].to_string()),
+        _ => Some(path),
+    }
+}
+
 fn fill(template: &str, query: &str) -> String {
     template.replace("%s", &encode(query))
 }
@@ -75,6 +99,13 @@ fn as_url(text: &str) -> Option<String> {
     }
     if text.starts_with('/') {
         return Some(format!("file://{}", encode_path(text)));
+    }
+    // "C:\\site\\a.html" -> file:///C:/site/a.html
+    if let [drive, b':', b'\\' | b'/', ..] = text.as_bytes() {
+        if drive.is_ascii_alphabetic() {
+            let rest = text[2..].replace('\\', "/");
+            return Some(format!("file:///{}:{}", &text[..1], encode_path(&rest)));
+        }
     }
     if text.contains(char::is_whitespace) {
         return None;
@@ -253,6 +284,15 @@ mod tests {
         assert_eq!(go(command), format!("komut:api {command}"));
         assert_eq!(go("curl :3000/x"), "komut:api curl :3000/x");
         assert!(go("curl nedir").starts_with("https://ara.test/"));
+    }
+
+    #[test]
+    fn file_paths() {
+        assert_eq!(go("/a b/x.html"), "file:///a%20b/x.html");
+        assert_eq!(go(r"C:\site\a b.html"), "file:///C:/site/a%20b.html");
+        assert_eq!(file_path("file:///C:/site/a%20b.html?x").unwrap(), "C:/site/a b.html");
+        assert_eq!(file_path("file:///home/x/i.html").unwrap(), "/home/x/i.html");
+        assert!(file_path("https://a.test/").is_none());
     }
 
     #[test]

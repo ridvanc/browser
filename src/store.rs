@@ -1,7 +1,6 @@
 //! Diskte duran her şey: ayarlar, yer imleri, geçmiş, oturum. Hepsi elle düzenlenebilir düz metin.
 
 use crate::sleep::Limits;
-use crate::ffi::{c, g_chmod};
 use std::fs;
 use std::path::PathBuf;
 
@@ -171,12 +170,26 @@ pub struct Paths {
 }
 
 impl Paths {
+    #[cfg(all(unix, not(target_os = "macos")))]
     pub fn find() -> Paths {
         Paths {
-            config: base("XDG_CONFIG_HOME", ".config"),
-            data: base("XDG_DATA_HOME", ".local/share"),
-            cache: base("XDG_CACHE_HOME", ".cache"),
+            config: base("XDG_CONFIG_HOME", ".config").join("tuy"),
+            data: base("XDG_DATA_HOME", ".local/share").join("tuy"),
+            cache: base("XDG_CACHE_HOME", ".cache").join("tuy"),
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn find() -> Paths {
+        // Boş değişken adı: bu klasörlerin ortam değişkeni yoktur
+        let data = base("", "Library/Application Support").join("Tuy");
+        Paths { config: data.clone(), data, cache: base("", "Library/Caches").join("Tuy") }
+    }
+
+    #[cfg(windows)]
+    pub fn find() -> Paths {
+        let local = base("LOCALAPPDATA", "AppData/Local").join("Tuy");
+        Paths { config: base("APPDATA", "AppData/Roaming").join("Tuy"), data: local.clone(), cache: local.join("onbellek") }
     }
 
     pub fn create(&self) {
@@ -185,7 +198,11 @@ impl Paths {
                 eprintln!("tuy: {} oluşturulamadı: {error}", dir.display());
             }
             // Çerezleri, geçmişi ve kayıtlı API isteğini başka kullanıcılar okuyamasın
-            unsafe { g_chmod(c(&dir.to_string_lossy()).as_ptr(), 0o700) };
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+            }
         }
         let settings = self.settings();
         if !settings.exists() {
@@ -218,11 +235,15 @@ impl Paths {
 }
 
 fn base(variable: &str, fallback: &str) -> PathBuf {
-    let dir = match std::env::var(variable) {
-        Ok(dir) if dir.starts_with('/') => PathBuf::from(dir),
-        _ => PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string())).join(fallback),
-    };
-    dir.join("tuy")
+    match std::env::var(variable) {
+        Ok(dir) if PathBuf::from(&dir).is_absolute() => PathBuf::from(dir),
+        _ => home().join(fallback),
+    }
+}
+
+pub fn home() -> PathBuf {
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var(name).map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir())
 }
 
 pub fn load(path: &PathBuf) -> String {

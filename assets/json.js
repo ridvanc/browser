@@ -1,7 +1,7 @@
 // JSON yanıtlarını katlanabilir, renkli ağaca çevirir. Çok büyük dosyada metin olarak bırakır.
 (() => {
   if (!/^(application|text)\/([\w.-]+\+)?json$/.test(document.contentType)) return;
-  const raw = document.body ? document.body.textContent : "";
+  const raw = (document.querySelector("body > pre") || document.body || document).textContent || "";
   if (!raw.trim() || raw.length > 5e6) return;
   let data;
   try { data = JSON.parse(raw); } catch (error) { return; }

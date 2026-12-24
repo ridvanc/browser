@@ -1,46 +1,11 @@
 //! Adres çubuğundan `>` ile çalışan komutlar.
 
-use crate::app::App;
-use crate::ffi::*;
-use crate::{address, api, tools, ui, web};
+use super::app::App;
+use super::ffi::*;
+use super::{api, ui, web};
+use crate::{address, tools};
 
-const HELP: &str = include_str!("../assets/yardim.txt");
-
-/// (ad, anlamı, kısayolu). Sonunda boşluk olan komut bir değer bekler.
-pub const LIST: &[(&str, &str, &str)] = &[
-    ("yeni", "Yeni sekme", "Ctrl+T"),
-    ("gizli", "Gizli pencere", "Ctrl+Shift+N"),
-    ("bul", "Sayfada bul", "Ctrl+F"),
-    ("api", "API istemcisi", "Ctrl+E"),
-    ("not", "Not defteri", "Ctrl+J"),
-    ("oku", "Okuma görünümü", ""),
-    ("gece", "Sayfayı koyulaştır", ""),
-    ("ekran", "Tam sayfa ekran görüntüsü", ""),
-    ("mobil", "Telefon görünümü", ""),
-    ("genislik ", "Sayfa genişliğini ayarla (px)", "Ctrl+Shift+M"),
-    ("izle ", "Klasör değişince sayfayı yenile", ""),
-    ("kaynak", "Sayfa kaynağı", "Ctrl+U"),
-    ("temizle", "Bu sitenin çerez ve verisini sil", ""),
-    ("ram", "RAM dökümü", "Ctrl+M"),
-    ("uyut", "Diğer sekmeleri uyut", ""),
-    ("uyanik", "Bu sekmeyi uyanık tut", ""),
-    ("js", "JavaScript aç/kapat", ""),
-    ("resim", "Resimleri aç/kapat", ""),
-    ("engelleyici", "Reklam engelleyici aç/kapat", ""),
-    ("engelle", "Engelleme listemi düzenle", ""),
-    ("yan", "Sekmeleri yana al", "Ctrl+B"),
-    ("yazdir", "Yazdır", "Ctrl+P"),
-    ("indirilenler", "İndirilenler klasörü", ""),
-    ("ayarlar", "Ayar dosyası", ""),
-    ("b64 ", "Base64 yap", ""),
-    ("b64coz ", "Base64 çöz", ""),
-    ("url ", "URL kodla", ""),
-    ("urlcoz ", "URL çöz", ""),
-    ("jwt ", "JWT içeriğini göster", ""),
-    ("epoch ", "Unix zamanını çevir", ""),
-    ("hex ", "Onluk, onaltılık, ikilik", ""),
-    ("yardim", "Yardım", ""),
-];
+const HELP: &str = include_str!("../../assets/yardim.txt");
 
 /// Ctrl+Shift+M ile sırayla denenen sayfa genişlikleri; 0 = pencere kadar
 const WIDTHS: [i32; 4] = [0, 390, 768, 1024];
@@ -160,8 +125,7 @@ fn watch(app: &App, argument: &str) {
         directory = format!("{}{rest}", std::env::var("HOME").unwrap_or_default());
     }
     if directory.is_empty() {
-        if let Some(path) = tab.url.strip_prefix("file://") {
-            let path = address::decode(path);
+        if let Some(path) = address::file_path(&tab.url) {
             directory = path.rsplit_once('/').map(|(folder, _)| folder.to_string()).unwrap_or_default();
         }
     }

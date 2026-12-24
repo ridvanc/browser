@@ -1,0 +1,84 @@
+//! Komut listesi ve adres çubuğu önerileri. Linux ile Windows/macOS arayüzlerinin ortak kısmı.
+
+use crate::store::{self, Page};
+
+/// (ad, anlamı, kısayolu). Sonunda boşluk olan komut bir değer bekler.
+pub const LIST: &[(&str, &str, &str)] = &[
+    ("yeni", "Yeni sekme", "Ctrl+T"),
+    ("gizli", "Gizli pencere", "Ctrl+Shift+N"),
+    ("bul", "Sayfada bul", "Ctrl+F"),
+    ("api", "API istemcisi", "Ctrl+E"),
+    ("not", "Not defteri", "Ctrl+J"),
+    ("oku", "Okuma görünümü", ""),
+    ("gece", "Sayfayı koyulaştır", ""),
+    ("ekran", "Tam sayfa ekran görüntüsü", ""),
+    ("mobil", "Telefon görünümü", ""),
+    ("genislik ", "Sayfa genişliğini ayarla (px)", "Ctrl+Shift+M"),
+    ("izle ", "Klasör değişince sayfayı yenile", ""),
+    ("kaynak", "Sayfa kaynağı", "Ctrl+U"),
+    ("temizle", "Bu sitenin çerez ve verisini sil", ""),
+    ("ram", "RAM dökümü", "Ctrl+M"),
+    ("uyut", "Diğer sekmeleri uyut", ""),
+    ("uyanik", "Bu sekmeyi uyanık tut", ""),
+    ("js", "JavaScript aç/kapat", ""),
+    ("resim", "Resimleri aç/kapat", ""),
+    ("engelleyici", "Reklam engelleyici aç/kapat", ""),
+    ("engelle", "Engelleme listemi düzenle", ""),
+    ("yan", "Sekmeleri yana al", "Ctrl+B"),
+    ("yazdir", "Yazdır", "Ctrl+P"),
+    ("indirilenler", "İndirilenler klasörü", ""),
+    ("ayarlar", "Ayar dosyası", ""),
+    ("b64 ", "Base64 yap", ""),
+    ("b64coz ", "Base64 çöz", ""),
+    ("url ", "URL kodla", ""),
+    ("urlcoz ", "URL çöz", ""),
+    ("jwt ", "JWT içeriğini göster", ""),
+    ("epoch ", "Unix zamanını çevir", ""),
+    ("hex ", "Onluk, onaltılık, ikilik", ""),
+    ("yardim", "Yardım", ""),
+];
+
+/// Adres çubuğunun altındaki satırlar: (görünen, değer).
+/// Değer bir adres, `>komut` ya da `sekme:NUMARA` olur. `open`: etkin olmayan açık sekmeler.
+pub fn suggestions(typed: &str, open: &[(u64, Page)], bookmarks: &[Page], history: &[Page]) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    let typed = typed.trim_start();
+    if let Some(command) = typed.strip_prefix('>') {
+        let command = command.trim_start().to_lowercase();
+        for (name, meaning, key) in LIST {
+            if name.starts_with(command.as_str()) || (command.len() > 1 && meaning.to_lowercase().contains(&command)) {
+                let key = if key.is_empty() { String::new() } else { format!("   ({key})") };
+                rows.push((format!(">{name}  —  {meaning}{key}"), format!(">{name}")));
+            }
+        }
+        return rows;
+    }
+    let pages: Vec<Page> = open.iter().map(|(_, page)| page.clone()).collect();
+    for page in store::suggest(typed, &pages, &[], 3) {
+        if let Some(at) = pages.iter().position(|p| *p == page) {
+            let name = if page.title.is_empty() { &page.url } else { &page.title };
+            rows.push((format!("↪ Sekmeye geç: {name}"), format!("sekme:{}", open[at].0)));
+        }
+    }
+    for page in store::suggest(typed, bookmarks, history, 8) {
+        let shown = if page.title.is_empty() { page.url.clone() } else { format!("{}  —  {}", page.title, page.url) };
+        rows.push((shown, page.url));
+    }
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_for_commands_tabs_and_pages() {
+        let page = |url: &str, title: &str| Page { url: url.to_string(), title: title.to_string() };
+        let open = [(7, page("https://a.test/x", "Alfa"))];
+        let rows = suggestions("alfa", &open, &[page("https://alfa.test/", "")], &[]);
+        assert_eq!(rows[0].1, "sekme:7");
+        assert_eq!(rows[1].1, "https://alfa.test/");
+        let rows = suggestions(">b64", &open, &[], &[]);
+        assert_eq!(rows.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), [">b64 ", ">b64coz "]);
+    }
+}

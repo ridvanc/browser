@@ -1,10 +1,10 @@
 //! Başlangıç ekranı. Yerel arayüzdür: açık durması web süreci istemez.
 
-use crate::app::{App, app, defer};
-use crate::ffi::*;
+use super::app::{App, app, defer};
+use super::ffi::*;
 use crate::store::Page;
-use crate::ui::{HORIZONTAL, VERTICAL, add_class, button_with, click, label, logo};
-use crate::{address, commands, ram, store};
+use super::ui::{HORIZONTAL, VERTICAL, add_class, button_with, click, label, logo};
+use crate::{address, catalog, ram};
 
 const KEYS: [(&str, &str); 8] = [
     ("Ctrl+T", "Yeni sekme"),
@@ -140,7 +140,7 @@ fn card(app: &App, grid: P, icon: P, name: &str, detail: &str, url: &str) {
 
 extern "C" fn on_card(button: P, data: P) {
     // Yükleme bu düğmeyi yok edeceği için olay bitince yapılır
-    let url = crate::ui::value_of(button);
+    let url = super::ui::value_of(button);
     defer(app(data), &url, open_here);
 }
 
@@ -150,38 +150,12 @@ fn open_here(app: &App, url: &str) {
 
 // --- Öneri listesi ---
 
-/// Adres çubuğunun altındaki satırlar: (görünen, değer).
-/// Değer bir adres, `>komut` ya da `sekme:NUMARA` olur.
 pub fn suggestions(app: &App, typed: &str) -> Vec<(String, String)> {
-    let mut rows = Vec::new();
-    let typed = typed.trim_start();
-    if let Some(command) = typed.strip_prefix('>') {
-        let command = command.trim_start().to_lowercase();
-        for (name, meaning, key) in commands::LIST {
-            if name.starts_with(command.as_str()) || (command.len() > 1 && meaning.to_lowercase().contains(&command)) {
-                let key = if key.is_empty() { String::new() } else { format!("   ({key})") };
-                rows.push((format!(">{name}  —  {meaning}{key}"), format!(">{name}")));
-            }
-        }
-        return rows;
-    }
-    let mut open: Vec<Page> = Vec::new();
-    let mut ids = Vec::new();
+    let mut open = Vec::new();
     for tab in app.tabs.borrow().iter() {
         if tab.id != app.active.get() && !tab.url.is_empty() {
-            open.push(Page { url: tab.url.clone(), title: tab.title.clone() });
-            ids.push(tab.id);
+            open.push((tab.id, Page { url: tab.url.clone(), title: tab.title.clone() }));
         }
     }
-    for page in store::suggest(typed, &open, &[], 3) {
-        if let Some(at) = open.iter().position(|p| *p == page) {
-            let name = if page.title.is_empty() { &page.url } else { &page.title };
-            rows.push((format!("↪ Sekmeye geç: {name}"), format!("sekme:{}", ids[at])));
-        }
-    }
-    for page in store::suggest(typed, &app.bookmarks.borrow(), &app.history.borrow(), 8) {
-        let shown = if page.title.is_empty() { page.url.clone() } else { format!("{}  —  {}", page.title, page.url) };
-        rows.push((shown, page.url));
-    }
-    rows
+    catalog::suggestions(typed, &open, &app.bookmarks.borrow(), &app.history.borrow())
 }
