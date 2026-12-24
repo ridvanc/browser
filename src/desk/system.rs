@@ -28,6 +28,84 @@ pub fn pick_color(done: impl Fn(Result<[u8; 3], String>) + 'static) {
     unsafe { NSColorSampler::new().showSamplerWithSelectionHandler(&chosen) };
 }
 
+/// Bir sonraki tıklamanın altındaki renk. Tıklama hiçbir pencereye geçmez; Esc, sağ tık ve 30 saniye vazgeçirir.
+/// Fare kancası kendi iş parçacığında durur ve seçim bitince kaldırılır.
+#[cfg(windows)]
+pub fn pick_color(done: impl Fn(Result<[u8; 3], String>) + Send + 'static) {
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Instant;
+    use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, MSG, MSLLHOOKSTRUCT, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, SetWindowsHookExW,
+        UnhookWindowsHookEx, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    };
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Click {
+        Waiting,
+        Down(Option<POINT>),
+        Up(Option<POINT>),
+    }
+    thread_local!(static CLICK: Cell<Click> = const { Cell::new(Click::Waiting) });
+    static OPEN: AtomicBool = AtomicBool::new(false);
+
+    unsafe extern "system" fn hook(code: i32, message: WPARAM, data: LPARAM) -> LRESULT {
+        if code >= 0 {
+            let next = match (message.0 as u32, CLICK.get()) {
+                (WM_LBUTTONDOWN, Click::Waiting) => Some(Click::Down(Some(unsafe { (*(data.0 as *const MSLLHOOKSTRUCT)).pt }))),
+                (WM_RBUTTONDOWN, Click::Waiting) => Some(Click::Down(None)),
+                (WM_LBUTTONUP | WM_RBUTTONUP, Click::Down(point)) => Some(Click::Up(point)),
+                _ => None,
+            };
+            if let Some(next) = next {
+                CLICK.set(next);
+                return LRESULT(1);
+            }
+        }
+        unsafe { CallNextHookEx(None, code, message, data) }
+    }
+
+    fn wait_for_click() -> Result<[u8; 3], String> {
+        let given_up = || Err("Renk seçmekten vazgeçildi".to_string());
+        let hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(hook), None, 0) }.map_err(|error| format!("Renk alınamadı: {error}"))?;
+        let started = Instant::now();
+        let point = loop {
+            let mut message = MSG::default();
+            unsafe {
+                MsgWaitForMultipleObjects(None, false, 50, QS_ALLINPUT);
+                while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {}
+            }
+            match CLICK.get() {
+                Click::Up(point) => break point,
+                Click::Waiting if unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) } < 0 => break None,
+                _ if started.elapsed() > Duration::from_secs(30) => break None,
+                _ => {}
+            }
+        };
+        let _ = unsafe { UnhookWindowsHookEx(hook) };
+        let Some(point) = point else { return given_up() };
+        let color = unsafe {
+            let screen = GetDC(None);
+            let color = GetPixel(screen, point.x, point.y).0;
+            ReleaseDC(None, screen);
+            color
+        };
+        // CLR_INVALID: nokta hiçbir ekranda değil
+        if color == u32::MAX { Err("Renk alınamadı".to_string()) } else { Ok([color as u8, (color >> 8) as u8, (color >> 16) as u8]) }
+    }
+
+    if !OPEN.swap(true, Ordering::SeqCst) {
+        std::thread::spawn(move || {
+            let answer = wait_for_click();
+            OPEN.store(false, Ordering::SeqCst);
+            done(answer);
+        });
+    }
+}
+
 pub fn is_listening(port: u16) -> bool {
     platform::is_listening(port)
 }

@@ -1497,9 +1497,6 @@ impl Desk {
             let done = move |answer: Result<[u8; 3], String>| {
                 let _ = proxy.send_event(Event::Color(answer));
             };
-            #[cfg(windows)]
-            page::win::pick_color(&self.ui, done);
-            #[cfg(target_os = "macos")]
             system::pick_color(done);
             self.note("Renk almak için ekranda bir yere tıkla, vazgeçmek için Esc", 6);
         }

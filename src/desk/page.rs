@@ -471,24 +471,6 @@ pub mod win {
         let _ = unsafe { view.webview().CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(arguments), &handler) };
     }
 
-    /// Chromium'un ekran damlalığı. Yalnızca kullanıcı isteğiyle açılır, bu yüzden protokolden `userGesture` ile çağrılır.
-    pub fn pick_color(ui: &WebView, done: impl Fn(Result<[u8; 3], String>) + 'static) {
-        let arguments = serde_json::json!({
-            "expression": "window.EyeDropper ? new EyeDropper().open().then((renk) => renk.sRGBHex, (hata) => hata.name) : 'yok'",
-            "userGesture": true,
-            "awaitPromise": true,
-        });
-        call(ui, "Runtime.evaluate", &arguments.to_string(), move |answer| {
-            let answer: serde_json::Value = serde_json::from_str(&answer).unwrap_or_default();
-            let text = answer["result"]["value"].as_str().unwrap_or("yanıt yok");
-            done(match text {
-                "AbortError" => Err("Renk seçmekten vazgeçildi".to_string()),
-                "yok" => Err("Bu WebView2 sürümü ekrandan renk almayı desteklemiyor".to_string()),
-                _ => crate::tools::parse_color(text).ok_or(format!("Renk alınamadı: {text}")),
-            });
-        });
-    }
-
     pub fn screenshot(view: &WebView, path: PathBuf, size: (f64, f64), done: impl Fn(bool) + 'static) {
         let arguments = serde_json::json!({
             "format": "png",

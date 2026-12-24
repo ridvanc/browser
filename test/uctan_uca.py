@@ -27,7 +27,7 @@ SAYFALAR = {
            "await fetch(y,a);await new Promise(t=>{const s=document.createElement('script');s.src='http://127.0.0.1:{b}/x.js';s.onload=t;document.head.append(s)});document.title='Ag bitti'})()</script>",
     "/konsol": "<title>Konsol</title><script>console.log('%s kez', 3, {a: 1});console.warn('dikkat');setTimeout(()=>{document.title='Konsol bitti';throw new Error('patladi')},200)</script><img src=/yok.png>",
     "/sahte": "<title>.</title><script>fetch('/api').then(y=>y.json()).then(v=>{const x=new XMLHttpRequest();x.open('POST','/gonder');x.onload=()=>document.title=v.ad+' '+x.status+' '+x.responseText;x.send('a')})</script>",
-    "/genis": "<title>Genis</title><meta name=viewport content='width=device-width'><script>onload=()=>fetch('/olcu/'+innerWidth)</script><p>genişlik",
+    "/genis": "<title>Genis</title><meta name=viewport content='width=device-width'><script>onload=()=>fetch('/olcu/'+innerWidth)</script><style>html{height:100%;background:#336699}</style><script>onclick=()=>fetch('/tik')</script><p>genişlik",
     "/bag": "<title>Bag</title><a id=a href='/uzun' target=_blank>aç</a><script>a.focus()</script>",
 }
 istekler = []
@@ -435,22 +435,30 @@ try:
     bekle("yan yana: telefon, tablet, masaüstü genişliği", lambda: all(any(abs(o - w) <= 4 for o in olculer()) for w in (390, 768, 1280)))
     print("       ölçülen genişlikler:", olculer())
     resim("12-yan-yana")
-    if SISTEM != "Linux":
-        tuy(">renk")
-        time.sleep(2)
-        resim("13-renk")
-        tikla(500, 400)
-        if SISTEM == "Windows":
-            bekle("renk seçici ekrandan renk alıyor", lambda: len(durum()["renk"]) == 7, 6)
-        time.sleep(1)
-        print("       alınan renk:", repr(durum()["renk"]))
-        yaz("{ESC}") if SISTEM == "Windows" else subprocess.run(["osascript", "-e", 'tell application "System Events" to key code 53'], capture_output=True)
     tuy(">yan-yana")
     bekle("yan yana kapanıyor", lambda: durum()["kiyas"] is None)
     istekler.clear()
     tuy(">yenile")
     time.sleep(1.5)
     bekle("yan yana kapanınca ek görünüm kalmıyor", lambda: len(olculer()) == 1 and olculer()[0] not in (390, 768))
+    if SISTEM != "Linux":
+        def tiklar():
+            return sum(1 for istek in list(istekler) if "/tik" in str(istek))
+
+        # Sayfanın zemini #336699; Mac ekran profili değeri biraz kaydırabilir
+        def yakin():
+            renk = durum()["renk"]
+            return len(renk) == 7 and all(abs(int(renk[i:i + 2], 16) - beklenen) <= (0 if SISTEM == "Windows" else 24) for i, beklenen in ((1, 0x33), (3, 0x66), (5, 0x99)))
+
+        tuy(">renk")
+        time.sleep(1)
+        tikla(500, 400)
+        bekle("renk seçici ekrandan renk alıyor", yakin, 6)
+        print("       alınan renk:", repr(durum()["renk"]))
+        resim("13-renk")
+        bekle("renk alan tıklama sayfaya geçmiyor", lambda: tiklar() == 0)
+        tikla(500, 400)
+        bekle("renk seçildikten sonra fare yine sayfanın", lambda: tiklar() > 0, 6)
     tuy(">kapat")
 
     tuy(">mobil")
