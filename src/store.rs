@@ -229,6 +229,14 @@ impl Paths {
     pub fn request(&self) -> PathBuf {
         self.data.join("son-istek.sh")
     }
+    #[cfg(not(gtk))]
+    pub fn saved_requests(&self) -> PathBuf {
+        self.data.join("istekler.json")
+    }
+    #[cfg(not(gtk))]
+    pub fn variables(&self) -> PathBuf {
+        self.data.join("degiskenler.txt")
+    }
     pub fn session(&self) -> PathBuf {
         self.data.join("oturum.tsv")
     }

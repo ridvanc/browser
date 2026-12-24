@@ -6,12 +6,14 @@
 
 mod console;
 mod cookies;
+mod fake;
 mod http;
 mod keys;
 #[cfg(target_os = "macos")]
 mod menu;
 mod net;
 mod page;
+mod saved;
 mod system;
 mod tap;
 
@@ -24,6 +26,7 @@ use crate::{blocker, catalog, tools};
 use console::Said;
 use cookies::{Change, Key};
 use page::{Host, Page};
+use saved::Saved;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -82,6 +85,10 @@ pub enum Event {
     Net(u64, net::Seen),
     /// Sayfanın kendi ağ kaydı; `true`: izleyici yeni açıldı
     NetPast(u64, bool, String),
+    /// Yayındaki son sürüm; öğrenilemediyse `None`
+    Latest(Option<String>),
+    #[cfg(not(target_os = "linux"))]
+    Color(Result<[u8; 3], String>),
     /// İzlenen sekmenin konsol satırı
     Said(u64, Said),
     /// Konsola yazılan metnin türü belli oldu (bkz. `console::kind`)
@@ -131,15 +138,70 @@ pub struct Tab {
 }
 
 impl Tab {
+    fn new(id: u64, url: &str, title: &str) -> Tab {
+        Tab {
+            id,
+            url: url.to_string(),
+            title: title.to_string(),
+            icon: String::new(),
+            text: String::new(),
+            page: None,
+            failed: None,
+            created: now(),
+            last_used: now(),
+            loading: false,
+            dirty: false,
+            keep_awake: false,
+            js: true,
+            blocker: true,
+            mobile: false,
+            zoom: 1.0,
+            night: false,
+            width: 0.0,
+            scroll: 0,
+            return_to: 0,
+            net: None,
+            console: None,
+        }
+    }
+
     /// (ağ, konsol)
     pub fn is_watched(&self) -> (bool, bool) {
         (self.net.is_some(), self.console.is_some())
     }
 }
 
+/// Etkin sekmenin yanında aynı adresi başka genişlikte gösteren geçici görünümler.
+struct Compare {
+    tab: u64,
+    url: String,
+    others: Vec<Page>,
+}
+
+/// Yan yana gösterilen genişlikler. Sonuncusu sekmenin kendi görünümüdür.
+const SIDE_BY_SIDE: [f64; 3] = [390.0, 768.0, 1280.0];
+/// Üstlerindeki yazının yüksekliği ve aralarındaki boşluk
+const LABELS: f64 = 26.0;
+const GAP: f64 = 8.0;
+
+/// (ölçek, sütunların soldan uzaklığı ve eni). Sığmıyorsa sayfalar küçültülür, büyütülmez.
+fn columns(available: f64) -> (f64, Vec<(f64, f64)>) {
+    let gaps = GAP * (SIDE_BY_SIDE.len() - 1) as f64;
+    let total: f64 = SIDE_BY_SIDE.iter().sum();
+    let scale = ((available - gaps) / total).clamp(0.1, 1.0);
+    let mut left = ((available - gaps - total * scale) / 2.0).max(0.0);
+    let columns = SIDE_BY_SIDE.iter().map(|width| {
+        let column = (left, width * scale);
+        left += column.1 + GAP;
+        column
+    });
+    (scale, columns.collect())
+}
+
 struct Desk {
     // Bırakılma sırası önemli: görünümler pencereden önce kapanır
     tabs: Vec<Tab>,
+    compare: Option<Compare>,
     ui: WebView,
     host: Host,
     window: Window,
@@ -169,6 +231,14 @@ struct Desk {
     /// Sayfaların art arda açtığı sekmeler: (saniye, adet)
     burst: (u64, u32),
     capturing: bool,
+    /// Bu penceredeki sahte yanıtlar; her sekmede geçerlidir
+    fakes: Vec<fake::Rule>,
+    /// Gerçek yanıtı istenen adres
+    asked_real: String,
+    /// Ekrandan son alınan renk, `--durum` için
+    color: String,
+    /// API istemcisinin son yanıtının ilk satırı, `--durum` için
+    answer: String,
     /// Alttaki çekmecede görünen bölüm: "", "ag", "konsol", "depo"
     drawer: String,
     /// Çekmece açıldığından beri açılmış, kayıt tutan bölümler
@@ -405,6 +475,7 @@ impl Desk {
         let side = settings.side_tabs;
         Desk {
             tabs: Vec::new(),
+            compare: None,
             ui,
             host,
             window,
@@ -430,6 +501,10 @@ impl Desk {
             burst: (0, 0),
             capturing: false,
             drawer: String::new(),
+            fakes: Vec::new(),
+            asked_real: String::new(),
+            color: String::new(),
+            answer: String::new(),
             net_on: false,
             console_on: false,
             drawer_waiting: false,
@@ -469,30 +544,7 @@ impl Desk {
     fn add(&mut self, url: &str, title: &str, opener: u64) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        let tab = Tab {
-            id,
-            url: url.to_string(),
-            title: title.to_string(),
-            icon: String::new(),
-            text: String::new(),
-            page: None,
-            failed: None,
-            created: now(),
-            last_used: now(),
-            loading: false,
-            dirty: false,
-            keep_awake: false,
-            js: true,
-            blocker: true,
-            mobile: false,
-            zoom: 1.0,
-            night: false,
-            width: 0.0,
-            scroll: 0,
-            return_to: 0,
-            net: None,
-            console: None,
-        };
+        let tab = Tab::new(id, url, title);
         let at = self.tabs.iter().position(|t| t.id == opener).map(|i| i + 1).unwrap_or(self.tabs.len());
         self.tabs.insert(at, tab);
         id
@@ -556,7 +608,7 @@ impl Desk {
         tab.net = net_on.then(|| net::Log::new(&tab.url));
         tab.console = console_on.then(console::Log::new);
         let tab = &self.tabs[at];
-        match self.host.open(&self.window, &self.proxy, tab, &self.settings, bounds) {
+        match self.host.open(&self.window, &self.proxy, tab, &self.settings, fake::script(&self.fakes).as_deref(), bounds) {
             Ok(page) => {
                 let tab = &mut self.tabs[at];
                 tab.page = Some(page);
@@ -646,16 +698,75 @@ impl Desk {
 
     // --- Yerleşim ---
 
-    fn bounds(&self, width: f64) -> Rect {
+    /// Sayfaya ayrılan yer: sol, üst, en, boy
+    fn area(&self) -> (f64, f64, f64, f64) {
         let size = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
         let [left, top, right, bottom, shift] = self.insets;
-        let area = ((size.width - left - right).max(50.0), (size.height - top - bottom).max(50.0));
-        let used = if width > 0.0 { width.min(area.0) } else { area.0 };
         // GTK, taşan görünüm için pencereyi büyütür; ötekilerde taşan kısım görünmez
-        let height = if cfg!(target_os = "linux") { (area.1 - shift).max(50.0) } else { area.1 };
-        Rect {
-            position: LogicalPosition::new(left + (area.0 - used) / 2.0, top + shift).into(),
-            size: LogicalSize::new(used, height).into(),
+        let hidden = if cfg!(target_os = "linux") { shift } else { 0.0 };
+        (left, top + shift, (size.width - left - right).max(50.0), (size.height - top - bottom - hidden).max(50.0))
+    }
+
+    fn bounds(&self, width: f64) -> Rect {
+        let (left, top, across, down) = self.area();
+        let used = if width > 0.0 { width.min(across) } else { across };
+        Rect { position: LogicalPosition::new(left + (across - used) / 2.0, top).into(), size: LogicalSize::new(used, down).into() }
+    }
+
+    fn column_bounds(&self) -> (f64, Vec<Rect>) {
+        let (left, top, across, down) = self.area();
+        let (scale, columns) = columns(across);
+        let rect = |(x, width): &(f64, f64)| Rect {
+            position: LogicalPosition::new(left + x, top + LABELS).into(),
+            size: LogicalSize::new(*width, (down - LABELS).max(50.0)).into(),
+        };
+        (scale, columns.iter().map(rect).collect())
+    }
+
+    // --- Yan yana genişlikler ---
+
+    fn start_compare(&mut self) {
+        let (scale, bounds) = self.column_bounds();
+        let Some(tab) = self.current().filter(|t| t.page.is_some()) else {
+            self.note("Önce bir site aç", 4);
+            return;
+        };
+        let (of, url, js, blocker) = (tab.id, tab.url.clone(), tab.js, tab.blocker);
+        let mut others = Vec::new();
+        for bounds in &bounds[..bounds.len() - 1] {
+            let id = self.next_id;
+            self.next_id += 1;
+            let copy = Tab { js, blocker, zoom: scale, ..Tab::new(id, &url, "") };
+            match self.host.open(&self.window, &self.proxy, &copy, &self.settings, fake::script(&self.fakes).as_deref(), *bounds) {
+                Ok(page) => others.push(page),
+                Err(error) => return self.note(&format!("Açılamadı: {error}"), 7),
+            }
+        }
+        self.compare = Some(Compare { tab: of, url, others });
+        self.place();
+    }
+
+    fn end_compare(&mut self) {
+        let Some(compare) = self.compare.take() else { return };
+        if let Some(Tab { page: Some(page), zoom, .. }) = self.tab(compare.tab) {
+            let _ = page.view.zoom(*zoom);
+        }
+        self.place();
+    }
+
+    /// Sekme değiştiyse öteki genişlikleri kapatır, sayfa değiştiyse onları da oraya götürür.
+    fn follow_compare(&mut self) {
+        let Some(compare) = &self.compare else { return };
+        let Some(tab) = self.current().filter(|t| t.id == compare.tab && t.page.is_some() && t.failed.is_none()) else {
+            self.end_compare();
+            return;
+        };
+        if !tab.loading && tab.url != compare.url {
+            let url = tab.url.clone();
+            if let Some(compare) = &mut self.compare {
+                compare.others.iter().for_each(|page| page.load(&url));
+                compare.url = url;
+            }
         }
     }
 
@@ -666,10 +777,23 @@ impl Desk {
             return;
         }
         let active = self.active;
-        let bounds = self.bounds(self.current().map(|t| t.width).unwrap_or(0.0));
+        let mut bounds = self.bounds(self.current().map(|t| t.width).unwrap_or(0.0));
+        let mut scale = None;
+        if let Some(compare) = self.compare.as_ref().filter(|c| c.tab == active) {
+            let (shrink, columns) = self.column_bounds();
+            for (page, column) in compare.others.iter().zip(&columns) {
+                let _ = page.view.zoom(shrink);
+                let _ = page.view.set_bounds(*column);
+            }
+            bounds = columns[columns.len() - 1];
+            scale = Some(shrink);
+        }
         for tab in &mut self.tabs {
             let Some(page) = &mut tab.page else { continue };
             if tab.id == active {
+                if let Some(scale) = scale {
+                    let _ = page.view.zoom(tab.zoom * scale);
+                }
                 let _ = page.view.set_bounds(bounds);
             }
             page.show(tab.id == active);
@@ -881,7 +1005,10 @@ impl Desk {
             }
             Event::Run(command) => self.run(&command),
             Event::Note(text, secs) => self.note(&text, secs),
-            Event::Answer(answer) => self.tell_ui("yanit", &answer),
+            Event::Answer(answer) => {
+                self.answer = answer["durum"].as_str().unwrap_or("").to_string();
+                self.tell_ui("yanit", &answer);
+            }
             Event::Servers(servers) => self.servers = servers,
             Event::Arguments(lines) => self.arguments(&lines),
             Event::State(sender) => {
@@ -900,6 +1027,24 @@ impl Desk {
                     log.fill(&answer, first);
                     self.show_drawer();
                 }
+            }
+            #[cfg(not(target_os = "linux"))]
+            Event::Color(Ok(color)) => {
+                let text = crate::tools::describe_color(color);
+                self.color = text.split(' ').next().unwrap_or("").to_string();
+                self.copy(&self.color);
+                self.note(&format!("{text} · ilki panoya kopyalandı"), 8);
+            }
+            #[cfg(not(target_os = "linux"))]
+            Event::Color(Err(reason)) => self.note(&reason, 5),
+            Event::Latest(latest) => {
+                let own = env!("CARGO_PKG_VERSION");
+                match latest {
+                    Some(version) if !http::is_newer(&version, own) => return self.note(&format!("Güncelsin: {own}"), 5),
+                    Some(version) => self.note(&format!("Yeni sürüm var: {version} (sendeki {own}). İndirip eskisinin üstüne kur"), 12),
+                    None => self.note(&format!("Sürüm buradan öğrenilemedi, yayın sayfası açıldı. Sendeki: {own}"), 12),
+                }
+                self.open(http::RELEASES);
             }
             Event::Said(id, said) => self.hear(id, said),
             #[cfg(not(windows))]
@@ -991,6 +1136,14 @@ impl Desk {
 
     /// Sayfanın yazdıkları. Sayfa da aynı yoldan yazabildiği için hiçbiri yetki vermez.
     fn page_said(&mut self, id: u64, text: &str) {
+        if let Some(value) = text.strip_prefix("govde:") {
+            let answer: Value = serde_json::from_str(value).unwrap_or_default();
+            if !self.asked_real.is_empty() && answer[0].as_str() == Some(self.asked_real.as_str()) {
+                self.asked_real.clear();
+                self.tell_ui("sahteGovde", &answer);
+            }
+            return;
+        }
         let Some(tab) = self.tab(id) else { return };
         let Some(page) = &tab.page else { return };
         let (name, value) = text.split_once(':').unwrap_or((text, ""));
@@ -1008,6 +1161,15 @@ impl Desk {
             }
             "simge" if value.starts_with("http://") || value.starts_with("https://") => tab.icon = value.to_string(),
             "arka" => self.open_from_page(id, value, true),
+            "sahte" => {
+                let said: Value = serde_json::from_str(value).unwrap_or_default();
+                let text = |i: usize| said[i].as_str().unwrap_or("").to_string();
+                let (status, bytes, took) = (said[2].as_u64().unwrap_or(0) as u16, said[3].as_u64().unwrap_or(0), said[4].as_f64().unwrap_or(0.0));
+                if let Some(log) = tab.net.as_mut() {
+                    log.see(net::Seen::Faked { method: text(0), url: text(1), status, bytes, took });
+                    self.show_drawer();
+                }
+            }
             "konsol" => {
                 if let Some(said) = console::from_page(value) {
                     self.hear(id, said);
@@ -1053,6 +1215,8 @@ impl Desk {
                         self.fill_request(&last);
                     }
                 }
+                self.show_saved();
+                self.show_fakes();
                 self.tell_ui("notlar", &json!(store::load(&self.paths.notes()).trim_end_matches('\n')));
                 self.place();
                 self.focus();
@@ -1086,10 +1250,25 @@ impl Desk {
             "kapat" => self.close(number(1) as u64),
             "sayfaya" => self.focus(),
             "istek" => self.send_request(request()),
-            "curl-kopyala" => {
-                let command = curl::format(&self.complete(request()));
-                self.copy(&command);
-                self.note("cURL komutu panoya kopyalandı", 4);
+            "curl-kopyala" => match self.expand(&request()) {
+                Ok(request) => {
+                    self.copy(&curl::format(&request));
+                    self.note("cURL komutu panoya kopyalandı", 4);
+                }
+                Err(name) => self.note(&format!("Değişken tanımlı değil: {name}"), 6),
+            },
+            "istek-kaydet" => {
+                let (name, request) = (text(5).trim().to_string(), request());
+                if self.change_saved(|saved| saved.put(&name, request)) {
+                    self.note(&format!("Kaydedildi: {name}"), 3);
+                }
+            }
+            "istek-sil" => _ = self.change_saved(|saved| saved.requests.retain(|(name, _)| *name != text(1))),
+            "istek-ac" => self.open_saved(&text(1), false),
+            "ortam" => _ = self.change_saved(|saved| saved.environment = text(1)),
+            "degiskenler" => {
+                store::save(&self.paths.variables(), &text(1));
+                self.show_saved();
             }
             "curl-coz" => {
                 if let Some(parsed) = curl::parse(&text(1)) {
@@ -1117,6 +1296,18 @@ impl Desk {
             "depo-yaz" => self.change_depot(&text(1), Key { name: text(2), domain: text(4), path: text(5) }, Some(text(3))),
             "depo-sil" => self.change_depot(&text(1), Key { name: text(2), domain: text(3), path: text(4) }, None),
             "depo-oku" => self.read_depot(),
+            "sahte-yaz" => {
+                let rule = fake::Rule::new(&text(1), &self.full_address(&text(2)), number(3) as u16, number(4) as u32, &text(5));
+                self.change_fakes(|rules| fake::put(rules, rule));
+            }
+            "sahte-ac" => self.change_fakes(|rules| rules.iter_mut().filter(|r| r.method == text(1) && r.url == text(2)).for_each(|r| r.on = flag(3))),
+            "sahte-sil" => self.change_fakes(|rules| rules.retain(|r| r.method != text(1) || r.url != text(2))),
+            "sahte-getir" => {
+                self.asked_real = self.full_address(&text(1));
+                if let Some(page) = self.current_page() {
+                    let _ = page.view.evaluate_script(&fake::ask_real(&self.asked_real));
+                }
+            }
             "not-yaz" => store::save(&self.paths.notes(), &format!("{}\n", text(1))),
             "dis" => {
                 // Yalnızca az önce sorulan adres açılabilir
@@ -1296,6 +1487,56 @@ impl Desk {
         }
     }
 
+    // --- Renk seçici ---
+
+    /// Ekranın herhangi bir yerinden renk alır; sistemin kendi büyüteci kullanılır.
+    fn pick_color(&mut self) {
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let proxy = self.proxy.clone();
+            let done = move |answer: Result<[u8; 3], String>| {
+                let _ = proxy.send_event(Event::Color(answer));
+            };
+            #[cfg(windows)]
+            page::win::pick_color(&self.ui, done);
+            #[cfg(target_os = "macos")]
+            system::pick_color(done);
+            self.note("Renk almak için ekranda bir yere tıkla, vazgeçmek için Esc", 6);
+        }
+        #[cfg(target_os = "linux")]
+        self.note("Ekrandan renk alma yalnızca Windows ve macOS'te var. Çevirmek için: >renk #ee6633", 6);
+    }
+
+    // --- Sahte yanıtlar ---
+
+    /// "/api/x" açık siteye, ":3000/x" bu makineye aittir; `*` olduğu gibi kalır.
+    fn full_address(&self, text: &str) -> String {
+        let (text, page) = (text.trim(), self.current().map(|t| t.url.as_str()).unwrap_or(""));
+        if text.starts_with('/') {
+            let host = page.find("://").map(|i| i + 3).unwrap_or(0);
+            let end = page[host..].find(['/', '?', '#']).map(|i| host + i).unwrap_or(page.len());
+            return format!("{}{text}", &page[..end]);
+        }
+        match address::interpret(text, &[]) {
+            Input::Url(url) if !text.starts_with('*') => url,
+            _ => text.to_string(),
+        }
+    }
+
+    fn change_fakes(&mut self, change: impl FnOnce(&mut Vec<fake::Rule>)) {
+        change(&mut self.fakes);
+        let script = fake::script(&self.fakes);
+        let others = self.compare.iter_mut().flat_map(|c| &mut c.others);
+        for page in self.tabs.iter_mut().filter_map(|t| t.page.as_mut()).chain(others) {
+            page.set_fake(script.as_deref());
+        }
+        self.show_fakes();
+    }
+
+    fn show_fakes(&self) {
+        self.tell_ui("sahteler", &self.fakes.iter().map(|rule| rule.json()).collect::<Value>());
+    }
+
     // --- Çerezler ve sayfa depoları ---
 
     fn read_depot(&self) {
@@ -1387,7 +1628,62 @@ impl Desk {
 
     fn fill_request(&self, request: &Request) {
         let body = curl::pretty_json(&request.body).unwrap_or(request.body.clone());
-        self.tell_ui("istek", &json!([request.method, request.url, request.headers, body]));
+        self.tell_ui("istek", &json!([request.method, request.url, request.headers, body, ""]));
+    }
+
+    fn saved(&self) -> Result<Saved, String> {
+        Saved::parse(&store::load(&self.paths.saved_requests()))
+    }
+
+    fn show_saved(&self) {
+        let (saved, error) = match self.saved() {
+            Ok(saved) => (saved, None),
+            Err(error) => (Saved::default(), Some(format!("istekler.json okunamadı, elle düzeltilmeli: {error}"))),
+        };
+        let text = store::load(&self.paths.variables());
+        let values: serde_json::Map<String, Value> =
+            saved::variables(&text, &saved.environment).into_iter().map(|(name, value)| (name, value.into())).collect();
+        let requests: Vec<Value> = saved.requests.iter().map(|(name, r)| json!({ "ad": name, "yontem": r.method, "adres": r.url })).collect();
+        self.tell_ui(
+            "kayitlar",
+            &json!({ "istekler": requests, "ortam": saved.environment, "ortamlar": saved::environments(&text), "degerler": values, "metin": text, "hata": error }),
+        );
+    }
+
+    /// Her değişiklikte dosya yeniden okunur: gizli pencere de aynı dosyayı kullanır.
+    fn change_saved(&self, change: impl FnOnce(&mut Saved)) -> bool {
+        let saved = self.saved();
+        let readable = saved.is_ok();
+        if let Ok(mut saved) = saved {
+            change(&mut saved);
+            store::save(&self.paths.saved_requests(), &saved.format());
+        }
+        self.show_saved();
+        readable
+    }
+
+    fn open_saved(&mut self, name: &str, send: bool) {
+        let saved = self.saved().unwrap_or_default();
+        let Some((name, request)) = saved.find(name) else {
+            let names: Vec<&str> = saved.requests.iter().map(|(name, _)| name.as_str()).collect();
+            let text = if names.is_empty() { "Kayıtlı istek yok".to_string() } else { format!("Kayıtlı istekler: {}", names.join(", ")) };
+            self.note(&text, 6);
+            return;
+        };
+        // Dosya elle değiştirilmiş olabilir
+        self.show_saved();
+        self.tell_ui("istek", &json!([request.method, request.url, request.headers, request.body, name]));
+        self.run("api");
+        if send {
+            self.tell_ui("gonder", &json!(null));
+        }
+    }
+
+    /// Değişkenleri doldurulmuş, gönderilmeye hazır istek; tanımsız değişkende onun adı.
+    fn expand(&self, request: &Request) -> Result<Request, String> {
+        let environment = self.saved().unwrap_or_default().environment;
+        let variables = saved::variables(&store::load(&self.paths.variables()), &environment);
+        Ok(self.complete(saved::expand(request, &variables)?))
     }
 
     fn complete(&self, mut request: Request) -> Request {
@@ -1402,14 +1698,20 @@ impl Desk {
 
     fn send_request(&self, request: Request) {
         if request.url.trim().is_empty() {
-            self.tell_ui("yanit", &json!({ "durum": "Adres boş", "sinif": "kotu", "basliklar": "", "govde": "" }));
+            let _ = self.proxy.send_event(Event::Answer(http::problem("Adres boş")));
             return;
         }
-        let request = self.complete(request);
         if !self.private {
             store::save(&self.paths.request(), &curl::format(&request));
         }
         let proxy = self.proxy.clone();
+        let request = match self.expand(&request) {
+            Ok(request) => request,
+            Err(name) => {
+                let _ = proxy.send_event(Event::Answer(http::problem(&format!("Değişken tanımlı değil: {name}"))));
+                return;
+            }
+        };
         std::thread::spawn(move || {
             let _ = proxy.send_event(Event::Answer(http::send(&request)));
         });
@@ -1475,7 +1777,10 @@ impl Desk {
                 let _ = self.current_page().map(|p| p.view.go_forward());
             }
             "yenile" | "yenile-tam" => match self.current() {
-                Some(Tab { page: Some(page), .. }) => page.reload(name == "yenile-tam"),
+                Some(Tab { page: Some(page), .. }) => {
+                    let others = self.compare.iter().flat_map(|c| &c.others);
+                    std::iter::once(page).chain(others).for_each(|page| page.reload(name == "yenile-tam"));
+                }
                 Some(tab) if !is_native(&tab.url) => {
                     let url = tab.url.clone();
                     self.load(id, &url);
@@ -1501,6 +1806,7 @@ impl Desk {
                     *zoom = if factor == 0.0 { 1.0 } else { (*zoom * factor).clamp(0.3, 4.0) };
                     let _ = page.view.zoom(*zoom);
                     let shown = format!("%{:.0}", *zoom * 100.0);
+                    self.place();
                     self.note(&shown, 2);
                 }
             }
@@ -1514,6 +1820,30 @@ impl Desk {
                     _ => {
                         self.open(address::API_PAGE);
                     }
+                }
+            }
+            "sahte" if argument == "sil" => {
+                self.change_fakes(|rules| rules.clear());
+                self.note("Sahte yanıtlar silindi, istekler yine sunucuya gidiyor", 5);
+            }
+            "sahte" => match fake::Rule::parse(argument) {
+                Some(mut rule) => {
+                    rule.url = self.full_address(&rule.url);
+                    self.note(&format!("Sahte yanıt açık: {} {}", rule.method, rule.url), 6);
+                    self.change_fakes(|rules| fake::put(rules, rule));
+                }
+                None => self.tell_ui("sahteAc", &json!(null)),
+            },
+            "istek" => self.open_saved(argument, true),
+            "ortam" => {
+                let all = saved::environments(&store::load(&self.paths.variables()));
+                match all.iter().find(|name| name.to_lowercase() == argument.to_lowercase()) {
+                    Some(name) => {
+                        self.change_saved(|saved| saved.environment = name.clone());
+                        self.note(&format!("Ortam: {name}"), 3);
+                    }
+                    None if all.is_empty() => self.note("Ortam yok. API istemcisindeki Değişkenler bölümünde [yerel] gibi bir başlık aç", 7),
+                    None => self.note(&format!("Ortamlar: {}", all.join(", ")), 6),
                 }
             }
             "konsol" if !argument.is_empty() => {
@@ -1592,6 +1922,9 @@ impl Desk {
                     self.tell(on, "Telefon gibi: 390 px, iPhone kimliği", "Masaüstü görünümü");
                 }
             }
+            "renk" if argument.is_empty() => self.pick_color(),
+            "yan-yana" if self.compare.is_some() => self.end_compare(),
+            "yan-yana" => self.start_compare(),
             "genislik" => match argument.parse::<u32>() {
                 Ok(width) if width == 0 || (200..=4000).contains(&width) => self.set_width(width as f64),
                 _ => self.note("Örnek: >genislik 375 (0 = tam genişlik)", 6),
@@ -1620,6 +1953,13 @@ impl Desk {
                     store::save(&path, "# Satır başına bir alan adı. Yeniden başlatınca geçerli olur.\n");
                 }
                 open_file(&path);
+            }
+            "guncelle" => {
+                self.note("Yeni sürüm aranıyor…", 5);
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let _ = proxy.send_event(Event::Latest(http::latest_version()));
+                });
             }
             "indirilenler" => system::open_external(&page::download_dir().to_string_lossy()),
             "yardim" | "" => self.show_text("Yardım", &help(cfg!(target_os = "macos"))),
@@ -1654,6 +1994,7 @@ impl Desk {
     }
 
     fn set_width(&mut self, width: f64) {
+        self.end_compare();
         let id = self.active;
         if let Some(tab) = self.tab(id) {
             tab.width = width;
@@ -1739,6 +2080,7 @@ impl Desk {
         let size = size.trim_matches('"').split_once(',').and_then(|(w, h)| Some((w.parse::<f64>().ok()?, h.parse::<f64>().ok()?)));
         // Çok uzun sayfada motorların sınırı aşılmasın
         let Some((width, height)) = size.map(|(w, h)| (w, h.min(16_000.0))) else { return };
+        self.end_compare();
         if cfg!(target_os = "macos") {
             // WKWebView yalnızca görünen yeri çeker: görünüm kısa süre sayfa boyuna uzatılır
             let mut bounds = self.bounds(self.current().map(|t| t.width).unwrap_or(0.0));
@@ -1795,6 +2137,7 @@ impl Desk {
         if !self.ready || self.quit {
             return;
         }
+        self.follow_compare();
         let Some(tab) = self.current() else { return };
         let kind = match (tab.url.as_str(), &tab.failed) {
             ("", _) => "bos",
@@ -1840,6 +2183,8 @@ impl Desk {
             "gizli": self.private,
             "ayar": { "js": tab.js, "engelleyici": tab.blocker && self.settings.blocker, "mobil": tab.mobile, "gece": tab.night, "uyanik": tab.keep_awake },
             "genislik": tab.width,
+            // Her sütun: genişlik, soldan uzaklık, ekrandaki en
+            "kiyas": self.compare.as_ref().map(|_| columns(self.area().2).1.iter().zip(SIDE_BY_SIDE).map(|(c, w)| json!([w, c.0, c.1])).collect::<Value>()),
             "yan": self.side,
             "ram": used,
             "ram_sinif": level,
@@ -1892,6 +2237,10 @@ impl Desk {
             "ag": self.net().map(|log| log.all()),
             "konsol": self.current().and_then(|t| t.console.as_ref()).map(|log| log.all()),
             "depo": self.depot,
+            "yanit": self.answer,
+            "renk": self.color,
+            "kiyas": self.compare.as_ref().map(|c| c.others.len() + 1),
+            "sahte": self.fakes.iter().map(|rule| rule.json()).collect::<Value>(),
         })
         .to_string()
     }

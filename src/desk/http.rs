@@ -20,8 +20,13 @@ pub fn send(request: &Request) -> Value {
                 "govde": curl::readable(&body),
             })
         }
-        Err(error) => json!({ "durum": format!("Bağlanılamadı: {error}"), "sinif": "kotu", "basliklar": "", "govde": "" }),
+        Err(error) => problem(&format!("Bağlanılamadı: {error}")),
     }
+}
+
+/// Sunucuya ulaşmamış isteğin yanıtı.
+pub fn problem(text: &str) -> Value {
+    json!({ "durum": text, "sinif": "kotu", "basliklar": "", "govde": "" })
 }
 
 fn exchange(request: &Request) -> Result<(u16, String, String, Vec<u8>), Box<dyn std::error::Error>> {
@@ -60,10 +65,37 @@ fn exchange(request: &Request) -> Result<(u16, String, String, Vec<u8>), Box<dyn
     Ok((status.as_u16(), status.canonical_reason().unwrap_or("").to_string(), headers, body))
 }
 
+pub const RELEASES: &str = "https://github.com/ridvanc/browser/releases/latest";
+
+/// Yayındaki son sürüm. Yalnızca kullanıcı isteyince sorulur; depo gizliyse GitHub "yok" der.
+pub fn latest_version() -> Option<String> {
+    let request = Request {
+        method: "GET".to_string(),
+        url: "https://api.github.com/repos/ridvanc/browser/releases/latest".to_string(),
+        headers: "User-Agent: tuy\nAccept: application/vnd.github+json".to_string(),
+        body: String::new(),
+    };
+    let (code, _, _, body) = exchange(&request).ok()?;
+    let answer: Value = serde_json::from_slice(&body).ok()?;
+    answer["tag_name"].as_str().filter(|_| code == 200).map(|tag| tag.trim_start_matches('v').to_string())
+}
+
+/// "0.10.0", "0.9.1"den yenidir.
+pub fn is_newer(other: &str, own: &str) -> bool {
+    let parts = |text: &str| text.split('.').map(|part| part.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
+    parts(other) > parts(own)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn versions_compare_by_number() {
+        assert!(is_newer("0.10.0", "0.9.1") && is_newer("1.0.0", "0.9.9"));
+        assert!(!is_newer("0.2.0", "0.2.0") && !is_newer("0.1.9", "0.2.0"));
+    }
 
     #[test]
     fn sends_method_headers_and_body() {

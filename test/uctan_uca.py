@@ -26,6 +26,8 @@ SAYFALAR = {
     "/ag": "<title>Ag</title><script>(async()=>{for(const [y,a] of [['/api'],['/gonder',{method:'POST',body:'ad=1',headers:{'X-Deneme':'1'}}],['/olmayan'],['/yonlen']])"
            "await fetch(y,a);await new Promise(t=>{const s=document.createElement('script');s.src='http://127.0.0.1:{b}/x.js';s.onload=t;document.head.append(s)});document.title='Ag bitti'})()</script>",
     "/konsol": "<title>Konsol</title><script>console.log('%s kez', 3, {a: 1});console.warn('dikkat');setTimeout(()=>{document.title='Konsol bitti';throw new Error('patladi')},200)</script><img src=/yok.png>",
+    "/sahte": "<title>.</title><script>fetch('/api').then(y=>y.json()).then(v=>{const x=new XMLHttpRequest();x.open('POST','/gonder');x.onload=()=>document.title=v.ad+' '+x.status+' '+x.responseText;x.send('a')})</script>",
+    "/genis": "<title>Genis</title><meta name=viewport content='width=device-width'><script>onload=()=>fetch('/olcu/'+innerWidth)</script><p>genişlik",
     "/bag": "<title>Bag</title><a id=a href='/uzun' target=_blank>aç</a><script>a.focus()</script>",
 }
 istekler = []
@@ -100,6 +102,9 @@ if SISTEM == "Windows":
 ayar = {"Windows": os.path.join(ev, "Roaming", "Tuy"), "Darwin": os.path.join(ev, "Library", "Application Support", "Tuy")}.get(SISTEM, os.path.join(ev, "config", "tuy"))
 os.makedirs(ayar)
 open(os.path.join(ayar, "engelle.txt"), "w").write("reklam.localhost\n")
+# API istemcisinin kayıtlı istekleri ve değişkenleri veri klasöründe
+veri = {"Windows": os.path.join(ev, "Local", "Tuy"), "Darwin": ayar}.get(SISTEM, os.path.join(ev, "data", "tuy"))
+os.makedirs(veri, exist_ok=True)
 gunluk = open(os.path.join(ev, "gunluk.txt"), "wb")
 sonuclar = []
 
@@ -178,6 +183,28 @@ def yaz(metin):
     return subprocess.run(komut).returncode == 0
 
 
+def tikla(x, y):
+    """Ekranın bu noktasına gerçek fare tıklaması (Windows ve macOS)."""
+    import ctypes
+    if SISTEM == "Windows":
+        fare = ctypes.windll.user32
+        fare.SetCursorPos(x, y)
+        time.sleep(0.5)
+        for olay in (1, 2, 4):  # oynat, bas, bırak
+            fare.mouse_event(olay, 1 if olay == 1 else 0, 0, 0, 0)
+            time.sleep(0.2)
+    elif SISTEM == "Darwin":
+        class Nokta(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+        cg = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+        cg.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+        cg.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, Nokta, ctypes.c_uint32]
+        cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        for olay in (5, 1, 2):  # oynat, bas, bırak
+            cg.CGEventPost(0, cg.CGEventCreateMouseEvent(None, olay, Nokta(x, y), 0))
+            time.sleep(0.4)
+
+
 def enter():
     if SISTEM == "Windows":
         return yaz("~")
@@ -240,6 +267,21 @@ try:
         tuy(">kapat")
     tuy(">ag")
     bekle("ağ izleyici kapanınca kayıt tutmuyor", lambda: durum()["cekmece"] == "" and durum()["ag"] is None)
+
+    tuy(kok + "/sahte")
+    bekle("sahte yanıt yokken sunucudan geliyor", lambda: etkin()["baslik"] == "tüy 200 alindi")
+    tuy('>sahte /api {"ad": "sahte"}')
+    tuy(">sahte POST /gond* 503 bakimda")
+    bekle("sahte yanıt kuralları", lambda: [(k["yontem"], k["adres"], k["durum"]) for k in durum()["sahte"]] == [("GET", kok + "/api", 200), ("POST", kok + "/gond*", 503)])
+    tuy(">yenile")
+    bekle("sahte yanıt: açık sekmede", lambda: etkin()["baslik"] == "sahte 503 bakimda")
+    istekler.clear()
+    tuy(kok + "/sahte?yeni")
+    bekle("sahte yanıt: yeni sekmenin ilk isteğinde", lambda: etkin()["baslik"] == "sahte 503 bakimda" and "/api" not in istekler and "/gonder" not in istekler)
+    tuy(">sahte sil")
+    tuy(">yenile")
+    bekle("sahte yanıt kaldırılınca sunucuya gidiyor", lambda: etkin()["baslik"] == "tüy 200 alindi" and durum()["sahte"] == [])
+    tuy(">kapat")
 
     tuy(kok + "/konsol")
     bekle("konsola yazan sayfa bitti", lambda: etkin()["baslik"] == "Konsol bitti")
@@ -382,6 +424,35 @@ try:
             print(f"       {a}: {en}x{boy}")
             sonuclar.append(("ekran görüntüsü sayfanın tamamı", boy > 5000))
 
+    istekler.clear()
+    tuy(kok + "/genis")
+    olculer = lambda: sorted({int(y[6:]) for y in istekler if y.startswith("/olcu/")})
+    bekle("yan yana: önce tek görünüm", lambda: len(olculer()) == 1)
+    tuy(">yan-yana")
+    time.sleep(1)
+    istekler.clear()
+    tuy(">yenile")
+    bekle("yan yana: telefon, tablet, masaüstü genişliği", lambda: all(any(abs(o - w) <= 4 for o in olculer()) for w in (390, 768, 1280)))
+    print("       ölçülen genişlikler:", olculer())
+    resim("12-yan-yana")
+    if SISTEM != "Linux":
+        tuy(">renk")
+        time.sleep(2)
+        resim("13-renk")
+        tikla(500, 400)
+        if SISTEM == "Windows":
+            bekle("renk seçici ekrandan renk alıyor", lambda: len(durum()["renk"]) == 7, 6)
+        time.sleep(1)
+        print("       alınan renk:", repr(durum()["renk"]))
+        yaz("{ESC}") if SISTEM == "Windows" else subprocess.run(["osascript", "-e", 'tell application "System Events" to key code 53'], capture_output=True)
+    tuy(">yan-yana")
+    bekle("yan yana kapanıyor", lambda: durum()["kiyas"] is None)
+    istekler.clear()
+    tuy(">yenile")
+    time.sleep(1.5)
+    bekle("yan yana kapanınca ek görünüm kalmıyor", lambda: len(olculer()) == 1 and olculer()[0] not in (390, 768))
+    tuy(">kapat")
+
     tuy(">mobil")
     bekle("telefon görünümü", lambda: etkin()["baslik"] == "Uzun" and not etkin()["yukleniyor"])
     time.sleep(1.5)
@@ -398,6 +469,15 @@ try:
     bekle("API istemcisi açılıyor", lambda: etkin()["adres"] == "tuy:api")
     time.sleep(1)
     resim("5-api")
+    open(os.path.join(veri, "degiskenler.txt"), "w", encoding="utf-8").write(f"[yerel]\nkok = {kok}\n[canlı]\n")
+    open(os.path.join(veri, "istekler.json"), "w", encoding="utf-8").write(json.dumps({"ortam": "canlı", "istekler": [
+        {"ad": "Giriş yap", "yontem": "POST", "adres": "{{kok}}/gonder", "basliklar": "X-Kaynak: {{kok}}", "govde": "{\"a\": 1}"}]}))
+    tuy(">istek giriş")
+    bekle("kayıtlı istek: tanımsız değişken isteği durduruyor", lambda: durum()["yanit"] == "Değişken tanımlı değil: kok" and "/gonder" not in istekler[-1:])
+    tuy(">ortam yerel")
+    tuy(">istek giriş")
+    bekle("kayıtlı istek: ortamın değişkeniyle gidiyor", lambda: durum()["yanit"].startswith("200 OK") and istekler[-1] == "/gonder")
+    resim("11-kayitli-istek")
     tuy(">yan")
     tuy(">yeni")
     time.sleep(2)

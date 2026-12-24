@@ -27,6 +27,8 @@ pub enum Seen {
     Done { key: String, bytes: Option<u64>, time: f64 },
     Failed { key: String, reason: String, time: f64 },
     Blocked { url: String },
+    /// Sahte yanıtla karşılandı, ağa hiç çıkmadı
+    Faked { method: String, url: String, status: u16, bytes: u64, took: f64 },
 }
 
 #[derive(Default)]
@@ -47,6 +49,7 @@ struct Entry {
     /// İzleyici açılmadan önce gitmiş; başlıkları bilinmez
     past: bool,
     blocked: bool,
+    faked: bool,
     cached: bool,
     changed: bool,
     /// Boyutu sayfanın kaydından soruldu
@@ -198,6 +201,10 @@ impl Log {
                 }
                 self.open.remove(&key);
             }
+            Seen::Faked { method, url, status, bytes, took } => {
+                let started = self.items.last().map(|e| e.started).unwrap_or(0.0);
+                self.push(Entry { method, url, kind: "veri", status, bytes: Some(bytes), started, took: Some(took), faked: true, asked: true, ..Entry::default() });
+            }
             Seen::Blocked { url } => {
                 let known = self.items.iter_mut().rev().take(50).find(|e| !e.blocked && !e.past && e.url == url && e.took.is_none());
                 match known {
@@ -226,7 +233,7 @@ impl Log {
             let (given, bytes) = (row[1].as_str().unwrap_or(""), number(4).map(|n| n as u64));
             // Aynı adres birkaç kez istenmiş olabilir: sırayla eşlenir
             let after = used.get(&url).copied().unwrap_or(0);
-            let known = self.items.iter_mut().find(|e| e.n > after && !e.blocked && plain(&e.url) == url);
+            let known = self.items.iter_mut().find(|e| e.n > after && !e.blocked && !e.faked && plain(&e.url) == url);
             if let Some(entry) = known {
                 used.insert(url, entry.n);
                 let better = kind(given, &entry.mime);
@@ -376,6 +383,7 @@ fn row(entry: &Entry, own: &str) -> Value {
         "ucuncu": site(host) != own,
         "onceki": entry.past,
         "engel": entry.blocked,
+        "sahte": entry.faked,
         "onbellek": entry.cached,
     })
 }

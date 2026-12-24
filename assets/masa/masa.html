@@ -27,6 +27,7 @@
 <ul id="oneriler" hidden></ul>
 <main>
   <section id="alan">
+    <div id="kiyas" hidden></div>
     <div id="bos" class="ekran" hidden>
       <div class="orta-sutun">
         <div class="marka"><!--SIMGE--><div><h1>Tüy</h1><p class="soluk" id="altyazi"></p></div></div>
@@ -37,13 +38,29 @@
       </div>
     </div>
     <div id="api" class="ekran" hidden>
+      <nav id="kayitlar">
+        <div class="kayit-bas"><b>Kayıtlı istekler</b><button id="istek-yeni" data-simge="arti" title="Yeni istek"></button></div>
+        <div id="kayit-listesi"></div>
+        <label for="ortam">Ortam</label>
+        <div class="satir"><select id="ortam"></select><button id="degisken-ac" class="gecis" title="Ortamları ve değişkenleri düzenle">Değişkenler</button></div>
+      </nav>
+      <div class="api-govde">
+      <div class="satir istek-basi">
+        <input id="istek-adi" spellcheck="false" autocomplete="off" placeholder="Adsız istek: kaydetmek için ad yaz">
+        <button id="istek-kaydet" class="ikincil">Kaydet</button>
+        <button id="curl" class="ikincil">cURL kopyala</button>
+      </div>
       <div class="satir istek-satiri">
         <select id="yontem"><option>GET<option>POST<option>PUT<option>PATCH<option>DELETE<option>HEAD<option>OPTIONS</select>
         <input id="istek-adresi" spellcheck="false" autocomplete="off" placeholder=":3000/api ya da https://… (cURL komutu da yapıştırabilirsin)">
         <button id="gonder" class="birincil">Gönder</button>
-        <button id="curl" class="ikincil">cURL kopyala</button>
       </div>
-      <div class="iki">
+      <p id="istek-tam" hidden></p>
+      <div id="degisken-bolumu" class="sutun" hidden>
+        <label for="degiskenler">Değişkenler <span>isteklerde {{ad}} diye kullanılır, kendiliğinden kaydedilir</span></label>
+        <textarea id="degiskenler" spellcheck="false" placeholder="# Başlıksız satırlar her ortamda geçerlidir&#10;surum = v1&#10;&#10;[yerel]&#10;kok = http://localhost:3000&#10;&#10;[canlı]&#10;kok = https://api.site.com"></textarea>
+      </div>
+      <div class="iki" id="istek-govdesi">
         <div class="sutun">
           <label for="basliklar">Başlıklar</label>
           <textarea id="basliklar" spellcheck="false" placeholder="Authorization: Bearer …"></textarea>
@@ -55,6 +72,7 @@
           <details id="yanit-basliklari" hidden><summary>Yanıt başlıkları</summary><pre></pre></details>
           <pre id="yanit" tabindex="0"></pre>
         </div>
+      </div>
       </div>
     </div>
     <div id="hata" class="ekran" hidden>
@@ -77,6 +95,7 @@
       <div id="ag-turler" class="secenekler"></div>
       <button id="ag-ucuncu" class="gecis" title="Yalnızca başka sitelere giden istekler">Başka site</button>
       <span class="bosluk"></span>
+      <button id="sahte-ac" class="gecis" title="Seçtiğin isteğe sunucuya gitmeden kendi yanıtını döndür">Sahte yanıt</button>
       <button data-tut class="gecis" title="Sayfa değişince önceki kayıtlar silinmesin">Kaydı koru</button>
       <button id="ag-yenile" data-simge="yenile" title="Sayfayı yenile"></button>
       <button id="ag-temizle" data-simge="cop" title="Listeyi temizle"></button>
@@ -89,6 +108,13 @@
         <div id="ag-ozet"></div>
       </div>
       <div id="ag-ayrinti" class="ayrinti" hidden></div>
+      <form id="sahte-form" class="ayrinti form" hidden>
+        <div id="sahte-listesi"></div>
+        <div class="satir"><select id="sahte-yontem"><option>GET<option>POST<option>PUT<option>PATCH<option>DELETE</select><input id="sahte-adres" spellcheck="false" autocomplete="off" placeholder="/api/urunler ya da https://… (* her şeyle eşleşir)"><button class="birincil">Uygula</button></div>
+        <div class="satir ince"><label>Durum<input id="sahte-durum" type="number" min="200" max="599" value="200"></label><label title="milisaniye">Gecikme<input id="sahte-gecikme" type="number" min="0" max="60000" step="100" value="0"></label><span class="bosluk"></span><button type="button" class="ikincil" id="sahte-getir" title="GET isteğini bir kez sunucuya yollar, yanıtını buraya yazar">Gerçek yanıtı getir</button><button type="button" class="ikincil" id="sahte-yeni">Yeni</button></div>
+        <textarea id="sahte-govde" class="genis" spellcheck="false" placeholder='Dönecek yanıt: {"urunler": []}'></textarea>
+        <p>fetch ve XMLHttpRequest isteklerinde, bütün sekmelerde geçerlidir. Pencere kapanınca silinir.</p>
+      </form>
     </div>
   </div>
   <div id="bolum-konsol" class="bolum" hidden>
@@ -118,7 +144,7 @@
         <div class="ag-satir ag-bas" id="depo-bas"></div>
         <div id="depo-satirlar" tabindex="0"></div>
       </div>
-      <form id="depo-form" class="ayrinti" hidden>
+      <form id="depo-form" class="ayrinti form" hidden>
         <label>Ad<input id="depo-ad" spellcheck="false" autocomplete="off"></label>
         <label class="genis">Değer<textarea id="depo-deger" spellcheck="false"></textarea></label>
         <div id="depo-bilgi" class="ciftler"></div>
@@ -142,6 +168,7 @@
     <div id="cubuk-sag">
       <div id="genislikler" class="secenekler" title="Sayfa genişliği"></div>
       <span id="gecisler"></span>
+      <button id="sahte-gosterge" title="Bazı isteklere sahte yanıt dönüyor" hidden></button>
       <button id="ram" title="RAM dökümü">… MB</button>
     </div>
   </nav>

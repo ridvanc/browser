@@ -14,6 +14,10 @@ on:
         type: choice
         options: [ikisi, windows, macos]
         default: ikisi
+      ram:
+        description: RAM'i Chrome ile karşılaştır (sistem başına yaklaşık 3 dakika ekler)
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 permissions:
@@ -49,6 +53,8 @@ jobs:
       - run: cargo build --release --locked && mkdir -p build && cp target/release/tuy.exe build/
       - name: Uçtan uca deneme
         run: python test/uctan_uca.py build/tuy.exe goruntu
+      - if: inputs.ram
+        run: python test/ram_olc.py build/tuy.exe
       - name: Kurulum dosyası
         run: |
           surum=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -84,6 +90,8 @@ jobs:
       - run: paket/macos.sh
       - name: Uçtan uca deneme
         run: python3 test/uctan_uca.py build/Tuy.app/Contents/MacOS/tuy goruntu
+      - if: inputs.ram
+        run: python3 test/ram_olc.py build/Tuy.app/Contents/MacOS/tuy
       - uses: actions/upload-artifact@v6
         with: { name: macos, path: build/*.dmg, if-no-files-found: error }
       - uses: actions/upload-artifact@v6

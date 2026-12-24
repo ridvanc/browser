@@ -79,9 +79,12 @@ macOS'te `Ctrl` yerine `⌘` kullanılır; RAM dökümü `⌥⌘M`, geliştirici
 | Yetenek | Nasıl |
 |---|---|
 | **API istemcisi**: istek gönder, yanıtı biçimlenmiş gör, cURL olarak kopyala | `Ctrl+E` |
+| **Kayıtlı istekler ve ortamlar** (Windows ve macOS): isteğe ad verip kaydet, `{{kok}}` gibi değişkenleri *yerel* ve *canlı* için ayrı tanımla | API istemcisinde, `>istek ad`, `>ortam canlı` |
 | **Ağ izleyici** (Windows ve macOS): sitenin yolladığı bütün istekler; süzme, başlıklar, süre çizgisi, başka siteye gidenler, engellenenler. İsteği cURL olarak kopyala ya da API istemcisinde aç | `Ctrl+Shift+E` ya da alttaki **Ağ** |
 | **Konsol** (Windows ve macOS): sayfanın yazdıkları, hatalar, yüklenemeyen dosyalar; altındaki satırda sayfada JavaScript çalıştırma, `await` dahil | `Ctrl+Shift+J`, `>konsol document.title` |
 | **Çerezler, localStorage, sessionStorage** (Windows ve macOS): gör, süz, değiştir, ekle, sil | `Ctrl+Shift+D`, `>cerez ad=değer`, `>yerel ad=değer` |
+| **Sahte yanıt** (Windows ve macOS): seçtiğin `fetch` ya da `XMLHttpRequest` isteğine sunucuya gitmeden kendi yanıtını, durum kodunu ve gecikmeni döndür | Ağ izleyicide **Sahte yanıt ver**, `>sahte /api/urun* {"ad": "x"}` |
+| **Genişlikler yan yana** (Windows ve macOS): aynı sayfa 390, 768 ve 1280 px'te. Ek iki görünüm yalnızca açıkken RAM kullanır | alttaki **Yan yana**, `>yan-yana` |
 | **cURL'den istek**: adres çubuğuna yapıştırılan `curl …` burada açılır, arama motoruna gitmez | yapıştır, `Enter` |
 | **Yerel sunucu açma**: çalışanlar başlangıç ekranında listelenir | `:3000` |
 | **Sunucuyu bekleme**: kapalıysa bekler, açılınca sayfayı kendisi yükler | kendiliğinden |
@@ -93,7 +96,13 @@ macOS'te `Ctrl` yerine `⌘` kullanılır; RAM dökümü `⌥⌘M`, geliştirici
 | **Yalnızca bu sitenin** çerez ve verisini silme | `>temizle` |
 | JavaScript'i bu sekmede kapatma | `>js` |
 
+![Ağ izleyici](docs/ag.png)
+
 ![API istemcisi](docs/api.png)
+
+![Genişlikler yan yana](docs/yan-yana.png)
+
+Bu görüntüler Windows ve macOS arayüzünün Linux'taki geliştirme derlemesinden, GPU'suz ve 2x sanal ekranda alındı. Alttaki RAM sayısı bu yüzden yüksektir; gerçek ölçümler yukarıdaki tablolardadır.
 
 ### Küçük araçlar
 
@@ -106,6 +115,8 @@ Sonuç panoya da kopyalanır.
 | URL kodlama ve çözme | `>url metin`, `>urlcoz …` |
 | Unix zamanı çevirme | `>epoch 1700000000` |
 | Onluk, onaltılık, ikilik | `>hex 255` |
+| Ekrandan renk alma (Windows ve macOS) | `>renk` |
+| Rengi hex, rgb, hsl yazma; iki rengin karşıtlığı (WCAG) | `>renk #ee6633`, `>renk #777 #fff` |
 | Not defteri, kendiliğinden kaydedilir | `Ctrl+J` |
 
 ### Günlük kullanım
@@ -143,13 +154,16 @@ Sonuç panoya da kopyalanır.
 | Windows | `%APPDATA%\Tuy` | `%LOCALAPPDATA%\Tuy` |
 | macOS | `~/Library/Application Support/Tuy` | aynı klasör |
 
-API istemcisi son isteği, içindeki belirteçle birlikte veri klasöründe `son-istek.sh` dosyasına yazar. Gizli pencere geçmişi, oturumu ve isteği kaydetmez. Çerezler de aynı klasördedir; yalnızca macOS onları kendi WebKit klasöründe tutar.
+API istemcisi son isteği, içindeki belirteçle birlikte veri klasöründe `son-istek.sh` dosyasına yazar. Kayıtlı istekler `istekler.json`, değişkenler `degiskenler.txt` dosyasındadır; belirteci değişkene koyarsan istek dosyalarında yalnızca adı durur. Dosyalar şifrelenmez. Gizli pencere geçmişi, oturumu ve isteği kaydetmez. Çerezler de aynı klasördedir; yalnızca macOS onları kendi WebKit klasöründe tutar.
 
 ## Bilinen sınırlar
 
 - Tarayıcı eklentisi, eşitleme ve parola yöneticisi yok.
 - Uyuyan sekme uyanınca sayfa yeniden yüklenir; kaydedilmemiş uygulama durumu kaybolabilir. O sekmede `>uyanik` komutunu kullan.
 - Windows ve macOS'te uyanan sekmenin geri/ileri geçmişi silinmiş olur ve `>resim` komutu yoktur.
+- Sahte yanıt service worker'ın, `<script>` ve `<img>` etiketlerinin istediklerini kapsamaz.
+- macOS'te konsol, açılmadan önce yazılanları göstermez; sayfayı yenile. Windows bunları da gösterir.
+- Kendiliğinden güncelleme yok. `>guncelle` yeni sürüme bakar; depo gizliyken bakamaz, yayın sayfasını açar.
 - Güvenlik güncellemeleri sistemin motorundan gelir (WebKitGTK paketi, WebView2, macOS). Sistemini güncel tut.
 
 ## Geliştirme

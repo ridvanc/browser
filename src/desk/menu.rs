@@ -25,6 +25,7 @@ const VIEW: &[(&str, &str, &str)] = &[
     ("Sonrakini Bul", "bul-sonraki", "Cmd+G"),
     ("Öncekini Bul", "bul-onceki", "Cmd+Shift+G"),
     ("Sekmeleri Yana Al", "yan", "Cmd+B"),
+    ("Genişlikler Yan Yana", "yan-yana", ""),
     ("Sayfa Genişliği", "genislik-dongu", "Cmd+Shift+M"),
 ];
 const TOOLS: &[(&str, &str, &str)] = &[
@@ -33,6 +34,7 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ("Ağ İzleyici", "ag", "Cmd+Shift+E"),
     ("Konsol", "konsol", "Cmd+Shift+J"),
     ("Çerezler ve Depolar", "depo", "Cmd+Shift+D"),
+    ("Renk Seçici", "renk", ""),
     ("RAM Dökümü", "ram", "Cmd+Alt+M"),
     ("Geliştirici Araçları", "gelistirici", "Cmd+Alt+I"),
     ("Sayfa Kaynağı", "kaynak", "Cmd+U"),
@@ -59,6 +61,7 @@ pub fn install(proxy: &EventLoopProxy<Event>) -> Menu {
     let app = Submenu::new("Tüy", true);
     let _ = app.append_items(&[
         &item("Ayarlar…", "ayarlar", "Cmd+,"),
+        &item("Güncellemeleri Denetle…", "guncelle", ""),
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::hide(Some("Tüy'ü Gizle")),
         &PredefinedMenuItem::hide_others(Some("Diğerlerini Gizle")),
@@ -95,9 +98,9 @@ fn group(title: &str, items: &[(&str, &str, &str)]) -> Submenu {
 
 /// Kimliği komutun kendisidir.
 fn item(title: &str, command: &str, keys: &str) -> MenuItem {
-    let keys = keys.parse::<Accelerator>();
-    debug_assert!(keys.is_ok(), "bozuk kısayol: {command}");
-    MenuItem::with_id(command, title, true, keys.ok())
+    let parsed = keys.parse::<Accelerator>().ok();
+    debug_assert!(keys.is_empty() || parsed.is_some(), "bozuk kısayol: {command}");
+    MenuItem::with_id(command, title, true, parsed)
 }
 
 #[cfg(test)]
@@ -107,7 +110,7 @@ mod tests {
     #[test]
     fn every_shortcut_is_valid() {
         for (_, command, keys) in [FILE, VIEW, TOOLS, TABS].concat() {
-            assert!(keys.parse::<Accelerator>().is_ok(), "{command}: {keys}");
+            assert!(keys.is_empty() || keys.parse::<Accelerator>().is_ok(), "{command}: {keys}");
         }
     }
 }

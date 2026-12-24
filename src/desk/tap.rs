@@ -22,6 +22,12 @@ pub struct Tap {
     delegate: Option<objc2::rc::Retained<mac::Listener>>,
     #[cfg(target_os = "linux")]
     script: Option<webkit2gtk::UserScript>,
+    /// Eklenmiş sahte yanıt betiği
+    fake: Option<String>,
+    #[cfg(target_os = "linux")]
+    fake_script: Option<webkit2gtk::UserScript>,
+    #[cfg(windows)]
+    fake_id: Option<windows::core::HSTRING>,
 }
 
 impl Tap {
@@ -38,6 +44,11 @@ impl Tap {
             delegate: None,
             #[cfg(target_os = "linux")]
             script: None,
+            fake: None,
+            #[cfg(target_os = "linux")]
+            fake_script: None,
+            #[cfg(windows)]
+            fake_id: None,
         }
     }
 
@@ -107,6 +118,31 @@ impl Tap {
             // Açık sayfa yenilenmeden de dinlensin ya da dinlenmesin
             let _ = view.evaluate_script(if on { &source } else { super::console::REMOVE });
         }
+    }
+
+    /// Sahte yanıt betiğini (`fake::script`) açılacak sayfalara ekler, açık sayfada da yeniler.
+    pub fn set_fake(&mut self, view: &WebView, source: Option<&str>) {
+        if self.fake.as_deref() == source {
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        linux::inject(view, &mut self.fake_script, source.unwrap_or(""), source.is_some());
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(old) = &self.fake {
+                mac::inject(view, old, false);
+            }
+            if let Some(source) = source {
+                mac::inject(view, source, true);
+            }
+        }
+        #[cfg(windows)]
+        {
+            let done = win::inject(view, &mut self.fake_id, source);
+            self.complain(done);
+        }
+        let _ = view.evaluate_script(source.unwrap_or(super::fake::REMOVE));
+        self.fake = source.map(str::to_string);
     }
 
     #[cfg(windows)]
@@ -212,12 +248,35 @@ mod win {
     use super::*;
     use crate::desk::page;
     use serde_json::Value;
-    use webview2_com::{DevToolsProtocolEventReceivedEventHandler, take_pwstr};
+    use webview2_com::{AddScriptToExecuteOnDocumentCreatedCompletedHandler, DevToolsProtocolEventReceivedEventHandler, take_pwstr};
     use windows::core::{HSTRING, PWSTR};
     use wry::WebViewExtWindows;
 
     pub const NET: [&str; 4] = ["Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFinished", "Network.loadingFailed"];
     pub const CONSOLE: [&str; 4] = ["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Runtime.executionContextsCleared", "Log.entryAdded"];
+
+    /// `kept`: önceki betiğin numarası. Ekleme bitene dek beklenir ki hemen ardından açılan sayfa da betiği alsın.
+    pub fn inject(view: &WebView, kept: &mut Option<HSTRING>, source: Option<&str>) -> windows::core::Result<()> {
+        let webview = view.webview();
+        if let Some(old) = kept.take() {
+            unsafe { webview.RemoveScriptToExecuteOnDocumentCreated(&old)? };
+        }
+        let Some(source) = source.map(HSTRING::from) else { return Ok(()) };
+        let (send, receive) = std::sync::mpsc::channel();
+        AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(
+            Box::new(move |handler| unsafe { webview.AddScriptToExecuteOnDocumentCreated(&source, &handler).map_err(Into::into) }),
+            Box::new(move |result, id| {
+                let _ = send.send(HSTRING::from(id));
+                result
+            }),
+        )
+        .map_err(|error| match error {
+            webview2_com::Error::WindowsError(error) => error,
+            _ => windows::core::Error::from(windows::Win32::Foundation::E_FAIL),
+        })?;
+        *kept = receive.try_recv().ok();
+        Ok(())
+    }
 
     pub fn enable(view: &WebView, domain: &str, on: bool) {
         // Yanıt gövdelerini tarayıcı sürecinde biriktirmesin

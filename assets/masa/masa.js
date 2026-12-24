@@ -142,7 +142,7 @@ function panelAc(ad) {
 // Burada adı geçmeyen komut "Diğer"e düşer
 const GRUPLAR = {
   "Sayfa": ["bul", "oku", "gece", "ekran", "yazdir", "kaynak", "temizle", "cerez ", "yerel "],
-  "Geliştirme": ["ag", "konsol", "depo", "api", "not", "mobil", "genislik ", "izle ", "js", "resim"],
+  "Geliştirme": ["ag", "konsol", "depo", "api", "istek ", "ortam ", "sahte", "not", "mobil", "genislik ", "yan-yana", "izle ", "renk", "js", "resim"],
   "Bellek ve engelleme": ["ram", "uyut", "uyanik", "engelleyici", "engelle"],
   "Pencere": ["yeni", "gizli", "yan"],
   "Dönüştürücüler": ["b64 ", "b64coz ", "url ", "urlcoz ", "jwt ", "epoch ", "hex "],
@@ -203,6 +203,10 @@ for (const [px, yazi] of GENISLIKLER) {
   el.addEventListener("click", () => yolla("komut", "genislik " + px));
   $("genislikler").append(el);
 }
+const yanYana = kur("button", "", "Yan yana");
+yanYana.title = "Telefon, tablet ve masaüstü genişliği yan yana. Kapatınca ek görünümler bellekten silinir";
+yanYana.addEventListener("click", () => yolla("komut", "yan-yana"));
+$("genislikler").append(yanYana);
 for (const [ad, sekil, yazi] of GECISLER) {
   const el = kur("button", "", simge(sekil), kur("span", "", yazi));
   el.dataset.ad = ad;
@@ -219,7 +223,16 @@ function cubukCiz() {
   const sayfa = durum.tur === "sayfa";
   $("genislikler").hidden = $("gecisler").hidden = !sayfa;
   cubukSec();
-  for (const el of $("genislikler").children) el.classList.toggle("secili", Number(el.dataset.px) === durum.genislik);
+  const kiyas = sayfa && durum.kiyas;
+  for (const el of $("genislikler").children) el.classList.toggle("secili", el === yanYana ? !!kiyas : !kiyas && Number(el.dataset.px) === durum.genislik);
+  $("kiyas").hidden = !kiyas;
+  $("kiyas").replaceChildren(
+    ...(kiyas || []).map(([px, sol, en], i) => {
+      const el = kur("span", "", kur("b", "", ["Telefon", "Tablet", "Masaüstü"][i]), ` ${px} px`);
+      el.style.cssText = `left:${sol}px;width:${en}px`;
+      return el;
+    }),
+  );
   for (const el of $("gecisler").children) {
     const acik = durum.ayar[el.dataset.ad];
     const telefon = el.dataset.ad === "mobil";
@@ -301,7 +314,7 @@ function agSatiri(v) {
   const sinif = v.engel ? "orta" : hatali(v) ? "kotu" : v.durum >= 300 || !v.durum ? "soluk" : "iyi";
   const el = kur("div", "ag-satir" + (v.onceki ? " onceki" : "") + (v.n === agSecili ? " secili" : ""),
     kur("span", sinif, String(yazi)), kur("span", "", v.yontem), kur("span", "", (son || "/") + sorgu), kur("span", v.ucuncu ? "baska" : "", v.alan),
-    kur("span", "", v.tur), kur("span", "", v.onbellek ? "önbellek" : boyut(v.bayt)), kur("span", "zaman", kur("b", "", sure(v.sure)), kur("i")));
+    kur("span", "", v.tur), kur("span", v.sahte ? "orta" : "", v.sahte ? "sahte" : v.onbellek ? "önbellek" : boyut(v.bayt)), kur("span", "zaman", kur("b", "", sure(v.sure)), kur("i")));
   el.style.setProperty("--b", v.bas);
   el.style.setProperty("--s", v.sure ?? 0);
   el.dataset.n = v.n;
@@ -354,7 +367,9 @@ function agSec(n) {
   agListe.get(n)?.el.classList.add("secili");
   agListe.get(n)?.el.scrollIntoView({ block: "nearest" });
   $("ag-ayrinti").hidden = !n;
-  if (n) yolla("ag-ayrinti", n);
+  if (!n) return;
+  sahteBolmesi(false);
+  yolla("ag-ayrinti", n);
 }
 function ciftler(metin) {
   const el = kur("div", "ciftler");
@@ -387,6 +402,65 @@ $("ag-satirlar").addEventListener("keydown", (event) => {
   const gorunen = [...agListe.values()].filter((k) => !k.el.hidden).map((k) => k.veri.n);
   const yer = gorunen.indexOf(agSecili);
   agSec(gorunen[Math.max(0, Math.min(gorunen.length - 1, yer + adim))] || 0);
+});
+
+// --- Sahte yanıtlar ---
+let sahteler = [];
+let sahteDuzenlenen = null;
+function sahteBolmesi(acik) {
+  $("sahte-form").hidden = !acik;
+  $("sahte-ac").classList.toggle("secili", acik);
+  if (acik && agSecili) agSec(0);
+}
+function sahteDuzenle(k) {
+  sahteDuzenlenen = k?.govde === undefined ? null : k;
+  if (k && ![...$("sahte-yontem").options].some((o) => o.text === k.yontem)) $("sahte-yontem").append(new Option(k.yontem));
+  $("sahte-yontem").value = k?.yontem || "GET";
+  $("sahte-adres").value = k?.adres || "";
+  $("sahte-durum").value = k?.durum || 200;
+  $("sahte-gecikme").value = k?.gecikme || 0;
+  $("sahte-govde").value = k?.govde || "";
+  sahteCiz();
+}
+function sahteCiz() {
+  const acik = sahteler.filter((k) => k.acik).length;
+  $("sahte-gosterge").hidden = !acik;
+  $("sahte-gosterge").textContent = `Sahte ${acik}`;
+  $("sahte-ac").textContent = sahteler.length ? `Sahte yanıt ${sahteler.length}` : "Sahte yanıt";
+  // Yalnızca tek adresli GET yeniden istenebilir: ötekiler sunucuda bir şeyi değiştirebilir
+  $("sahte-getir").disabled = $("sahte-yontem").value !== "GET" || !$("sahte-adres").value.trim() || $("sahte-adres").value.includes("*");
+  $("sahte-listesi").replaceChildren(
+    ...sahteler.map((k) => {
+      const kutu = kur("input");
+      kutu.type = "checkbox";
+      kutu.checked = k.acik;
+      kutu.title = "Aç ya da kapat";
+      kutu.addEventListener("change", () => yolla("sahte-ac", k.yontem, k.adres, kutu.checked));
+      const ad = kur("button", "", `${k.yontem} ${k.adres.replace(/^https?:\/\//, "")}`);
+      ad.type = "button";
+      ad.title = k.adres;
+      ad.addEventListener("click", () => sahteDuzenle(k));
+      const sil = kur("button", "sil", "Sil");
+      sil.type = "button";
+      sil.addEventListener("click", () => yolla("sahte-sil", k.yontem, k.adres));
+      const secili = sahteDuzenlenen?.yontem === k.yontem && sahteDuzenlenen.adres === k.adres;
+      return kur("div", "sahte" + (k.acik ? "" : " kapali") + (secili ? " secili" : ""), kutu, ad, kur("b", k.durum < 400 ? "iyi" : "kotu", String(k.durum)), sil);
+    }),
+  );
+}
+$("sahte-ac").addEventListener("click", () => sahteBolmesi($("sahte-form").hidden));
+$("sahte-gosterge").addEventListener("click", () => (cekmece !== "ag" && cekmeceAc("ag"), sahteBolmesi(true)));
+$("sahte-yeni").addEventListener("click", () => (sahteDuzenle(null), $("sahte-adres").focus()));
+$("sahte-getir").addEventListener("click", () => yolla("sahte-getir", $("sahte-adres").value));
+for (const id of ["sahte-yontem", "sahte-adres"]) $(id).addEventListener("input", sahteCiz);
+$("sahte-form").addEventListener("keydown", (event) => event.key === "Enter" && (event.ctrlKey || event.metaKey) && $("sahte-form").requestSubmit());
+$("sahte-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const [yontem, adres] = [$("sahte-yontem").value, $("sahte-adres").value.trim()];
+  if (!adres) return $("sahte-adres").focus();
+  if (sahteDuzenlenen && (sahteDuzenlenen.yontem !== yontem || sahteDuzenlenen.adres !== adres)) yolla("sahte-sil", sahteDuzenlenen.yontem, sahteDuzenlenen.adres);
+  yolla("sahte-yaz", yontem, adres, Number($("sahte-durum").value) || 200, Number($("sahte-gecikme").value) || 0, $("sahte-govde").value);
+  tuy.bildir(["Sahte yanıt açık", 3]);
 });
 
 // --- Konsol ---
@@ -564,7 +638,63 @@ $("sor-kapat").addEventListener("click", sorKapat);
 
 // --- API istemcisi ---
 const istek = () => [$("yontem").value, $("istek-adresi").value, $("basliklar").value, $("govde").value];
+let kayitlar = { istekler: [], ortamlar: [], degerler: {} };
+function degiskenlerAc(acik) {
+  $("degisken-bolumu").hidden = !acik;
+  $("istek-govdesi").hidden = acik;
+  $("degisken-ac").classList.toggle("secili", acik);
+  if (acik) $("degiskenler").focus();
+}
+// Adreste değişken varsa dolmuş halini, tanımsızsa adını gösterir
+function tamAdres() {
+  const url = $("istek-adresi").value;
+  const eksik = [];
+  const tam = url.replace(/\{\{\s*([\p{L}\p{N}_.-]+)\s*\}\}/gu, (yer, ad) => (Object.hasOwn(kayitlar.degerler, ad) ? kayitlar.degerler[ad] : (eksik.push(ad), yer)));
+  $("istek-tam").hidden = tam === url && !eksik.length;
+  $("istek-tam").className = eksik.length ? "kotu" : "";
+  $("istek-tam").textContent = eksik.length ? `Tanımsız değişken: ${eksik.join(", ")}` : tam;
+}
+function kayitCiz() {
+  const secili = $("istek-adi").value.trim();
+  const satirlar = kayitlar.istekler.map(({ ad, yontem, adres }) => {
+    const ac = kur("button", "", kur("small", yontem, yontem.slice(0, 6)), kur("span", "", ad));
+    ac.title = adres;
+    ac.addEventListener("click", () => yolla("istek-ac", ad));
+    // İlk tıklama sorar, ikincisi siler
+    const sil = kur("button", "sil", "Sil");
+    sil.addEventListener("click", () => {
+      if (sil.classList.contains("emin")) return yolla("istek-sil", ad);
+      sil.classList.add("emin");
+      sil.textContent = "Emin misin?";
+    });
+    sil.addEventListener("blur", () => (sil.classList.remove("emin"), (sil.textContent = "Sil")));
+    return kur("div", "kayit" + (ad === secili ? " secili" : ""), ac, sil);
+  });
+  if (!satirlar.length) satirlar.push(kur("p", "kayit-yok", kayitlar.hata || "Bir isteğe ad verip Kaydet'e bas, burada dursun."));
+  $("kayit-listesi").replaceChildren(...satirlar);
+}
+function istekKaydet() {
+  if (!$("istek-adi").value.trim()) return $("istek-adi").focus();
+  yolla("istek-kaydet", ...istek(), $("istek-adi").value);
+}
+$("istek-kaydet").addEventListener("click", istekKaydet);
+$("istek-adi").addEventListener("input", kayitCiz);
+$("istek-adi").addEventListener("keydown", (event) => event.key === "Enter" && !event.ctrlKey && !event.metaKey && (event.stopPropagation(), istekKaydet()));
+$("istek-yeni").addEventListener("click", () => {
+  tuy.istek(["GET", "", "", "", ""]);
+  tuy.yanit({ durum: "Yanıt burada görünecek. Göndermek için Ctrl+Enter.", sinif: "soluk", basliklar: "", govde: "" });
+  degiskenlerAc(false);
+  $("istek-adresi").focus();
+});
+$("istek-adresi").addEventListener("input", tamAdres);
+$("ortam").addEventListener("change", () => yolla("ortam", $("ortam").value));
+$("degisken-ac").addEventListener("click", () => degiskenlerAc($("degisken-bolumu").hidden));
+let degiskenBekleyen;
+const degiskenKaydet = () => (clearTimeout(degiskenBekleyen), (degiskenBekleyen = 0), yolla("degiskenler", $("degiskenler").value));
+$("degiskenler").addEventListener("input", () => (clearTimeout(degiskenBekleyen), (degiskenBekleyen = setTimeout(degiskenKaydet, 500))));
+$("degiskenler").addEventListener("blur", () => degiskenBekleyen && degiskenKaydet());
 function gonder() {
+  degiskenlerAc(false);
   $("yanit-durumu").textContent = "Bekleniyor…";
   $("yanit-durumu").className = "soluk";
   $("gonder").disabled = true;
@@ -590,6 +720,7 @@ $("istek-adresi").addEventListener("paste", (event) => {
 addEventListener("keydown", (event) => {
   if (event.key === "Escape" && event.target !== adres && event.target !== bul) {
     if (cekmece === "ag" && agSecili) agSec(0);
+    else if (cekmece === "ag" && !$("sahte-form").hidden) sahteBolmesi(false);
     else if (cekmece === "depo" && depoSecili) depoAc(null);
     else if (panel) panelAc("");
     else if (cekmece) cekmeceAc("");
@@ -753,6 +884,8 @@ window.tuy = {
     if (!sigar) $("ileti").textContent = "";
     $("bildirim").textContent = sigar ? "" : metin;
     $("bildirim").hidden = sigar;
+    // Altında sayfa değil arayüz varsa üstüne biner: düğmeler imlecin altından kaymasın
+    $("bildirim").classList.toggle("ustte", !$("cekmece").hidden || durum?.tur !== "sayfa");
     zamanlayici = setTimeout(() => {
       $("ileti").textContent = "";
       $("bildirim").hidden = true;
@@ -765,12 +898,45 @@ window.tuy = {
     $("sor").hidden = false;
     olc();
   },
-  istek([yontem, url, basliklar, govde]) {
+  sahteler(yeni) {
+    sahteler = yeni;
+    sahteCiz();
+  },
+  sahteAc() {
+    if (cekmece !== "ag") cekmeceAc("ag");
+    sahteBolmesi(true);
+    $("sahte-adres").focus();
+  },
+  sahteGovde([, kod, metin]) {
+    if (!kod) return this.bildir([`Yanıt alınamadı: ${metin}`, 7]);
+    $("sahte-durum").value = kod;
+    try {
+      metin = JSON.stringify(JSON.parse(metin), null, 2);
+    } catch {}
+    $("sahte-govde").value = metin;
+  },
+  gonder() {
+    if (!$("gonder").disabled) gonder();
+  },
+  kayitlar(yeni) {
+    kayitlar = yeni;
+    const ortamlar = yeni.ortamlar.includes(yeni.ortam) || !yeni.ortam ? yeni.ortamlar : [yeni.ortam, ...yeni.ortamlar];
+    $("ortam").replaceChildren(...["", ...ortamlar].map((ad) => new Option(ad || "Seçilmedi", ad)));
+    $("ortam").value = yeni.ortam;
+    if (document.activeElement !== $("degiskenler")) $("degiskenler").value = yeni.metin;
+    kayitCiz();
+    tamAdres();
+  },
+  istek([yontem, url, basliklar, govde, ad]) {
+    $("istek-adi").value = ad;
     if (![...$("yontem").options].some((o) => o.text === yontem)) $("yontem").append(new Option(yontem));
     $("yontem").value = yontem;
     $("istek-adresi").value = url;
     $("basliklar").value = basliklar;
     $("govde").value = govde;
+    degiskenlerAc(false);
+    kayitCiz();
+    tamAdres();
   },
   yanit({ durum: yazi, sinif, basliklar, govde }) {
     $("gonder").disabled = false;
@@ -846,16 +1012,21 @@ window.tuy = {
       el.addEventListener("click", () => yolla("ag-yap", is, n));
       return el;
     };
+    const sahte = kur("button", "ikincil", v.sahte ? "Sahte yanıtı düzenle" : "Sahte yanıt ver");
+    sahte.addEventListener("click", () => {
+      sahteDuzenle(sahteler.find((k) => k.yontem === v.yontem && k.adres === v.adres) || { yontem: v.yontem || "GET", adres: v.adres, durum: v.durum >= 200 ? v.durum : 200 });
+      sahteBolmesi(true);
+    });
     const genel = [
       ["Durum", v.engel ? "Engelleyici durdurdu" : v.hata || v.durum || (v.sure == null ? "Bekleniyor" : "Bilinmiyor")],
       ["Yöntem", v.yontem || "Bilinmiyor"], ["İçerik türü", icerik], ["Boyut", v.onbellek ? "Önbellekten geldi" : boyut(v.bayt)], ["Süre", sure(v.sure)],
-      ["Gittiği yer", v.alan + (v.ucuncu ? " (başka site)" : " (bu site)")],
+      ["Gittiği yer", v.sahte ? "Sunucuya gitmedi, sahte yanıt döndü" : v.alan + (v.ucuncu ? " (başka site)" : " (bu site)")],
     ];
     const bolum = (baslik, icerik) => (icerik ? [kur("h2", "", baslik), icerik] : []);
     const kutu = $("ag-ayrinti");
     kutu.replaceChildren(
       kur("div", "adres", v.adres),
-      kur("div", "satir", dugme("API istemcisinde aç", "api"), dugme("cURL kopyala", "curl"), dugme("Adresi kopyala", "adres")),
+      kur("div", "satir", dugme("API istemcisinde aç", "api"), dugme("cURL kopyala", "curl"), dugme("Adresi kopyala", "adres"), sahte),
       ...bolum("Genel", ciftler(genel.filter(([, deger]) => deger).map(([ad, deger]) => `${ad}: ${deger}`).join("\n"))),
       ...bolum("Yanıt başlıkları", yanit && ciftler(yanit)),
       ...bolum("İstek başlıkları", basliklar && ciftler(basliklar)),

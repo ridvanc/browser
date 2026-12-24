@@ -63,7 +63,7 @@ impl Host {
         builder.build_gtk(fixed)
     }
 
-    pub fn open(&mut self, window: &Window, proxy: &EventLoopProxy<Event>, tab: &Tab, settings: &Settings, bounds: Rect) -> wry::Result<Page> {
+    pub fn open(&mut self, window: &Window, proxy: &EventLoopProxy<Event>, tab: &Tab, settings: &Settings, fake: Option<&str>, bounds: Rect) -> wry::Result<Page> {
         let id = tab.id;
         let blocker = Rc::new(Cell::new(tab.blocker && settings.blocker));
         let send = |proxy: &EventLoopProxy<Event>| {
@@ -96,8 +96,12 @@ impl Host {
         let post = send(proxy);
         builder = builder.with_ipc_handler(move |request| {
             // Sayfa da buraya yazabilir: metin güvenilmezdir, bkz. Desk::page_said
-            let long = request.body().starts_with("konsol:") && request.body().len() < 64 * 1024;
-            if long || request.body().len() < 4096 {
+            let limit = match request.body() {
+                text if text.starts_with("konsol:") => 64 * 1024,
+                text if text.starts_with("govde:") => 1024 * 1024,
+                _ => 4096,
+            };
+            if request.body().len() < limit {
                 post(Event::Page(id, request.body().clone()));
             }
         });
@@ -165,6 +169,7 @@ impl Host {
         let (net, console) = tab.is_watched();
         tap.set_net(&view, net);
         tap.set_console(&view, console);
+        tap.set_fake(&view, fake);
         let page = Page {
             view,
             shown: true,
@@ -232,6 +237,11 @@ impl Page {
     /// Konsol satırlarını (`Event::Said`) açar ya da kapatır.
     pub fn watch_console(&mut self, on: bool) {
         self.tap.set_console(&self.view, on);
+    }
+
+    /// Sahte yanıt betiği değişti (`fake::script`).
+    pub fn set_fake(&mut self, source: Option<&str>) {
+        self.tap.set_fake(&self.view, source);
     }
 
     /// Konsola yazılan ifade; yanıt `Runtime.evaluate` biçimindedir. Üst düzey `await` ve `let` çalışır.
@@ -459,6 +469,24 @@ pub mod win {
             Ok(())
         }));
         let _ = unsafe { view.webview().CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(arguments), &handler) };
+    }
+
+    /// Chromium'un ekran damlalığı. Yalnızca kullanıcı isteğiyle açılır, bu yüzden protokolden `userGesture` ile çağrılır.
+    pub fn pick_color(ui: &WebView, done: impl Fn(Result<[u8; 3], String>) + 'static) {
+        let arguments = serde_json::json!({
+            "expression": "window.EyeDropper ? new EyeDropper().open().then((renk) => renk.sRGBHex, (hata) => hata.name) : 'yok'",
+            "userGesture": true,
+            "awaitPromise": true,
+        });
+        call(ui, "Runtime.evaluate", &arguments.to_string(), move |answer| {
+            let answer: serde_json::Value = serde_json::from_str(&answer).unwrap_or_default();
+            let text = answer["result"]["value"].as_str().unwrap_or("yanıt yok");
+            done(match text {
+                "AbortError" => Err("Renk seçmekten vazgeçildi".to_string()),
+                "yok" => Err("Bu WebView2 sürümü ekrandan renk almayı desteklemiyor".to_string()),
+                _ => crate::tools::parse_color(text).ok_or(format!("Renk alınamadı: {text}")),
+            });
+        });
     }
 
     pub fn screenshot(view: &WebView, path: PathBuf, size: (f64, f64), done: impl Fn(bool) + 'static) {

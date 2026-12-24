@@ -8,6 +8,9 @@ pub const LIST: &[(&str, &str, &str)] = &[
     ("gizli", "Gizli pencere", "Ctrl+Shift+N"),
     ("bul", "Sayfada bul", "Ctrl+F"),
     ("api", "API istemcisi", "Ctrl+E"),
+    ("sahte", "Sahte yanıtlar", ""),
+    ("istek ", "Kayıtlı isteği gönder", ""),
+    ("ortam ", "API ortamını seç", ""),
     ("not", "Not defteri", "Ctrl+J"),
     ("ag", "Ağ izleyici", "Ctrl+Shift+E"),
     ("konsol", "Konsol", "Ctrl+Shift+J"),
@@ -16,11 +19,12 @@ pub const LIST: &[(&str, &str, &str)] = &[
     ("gece", "Sayfayı koyulaştır", ""),
     ("ekran", "Tam sayfa ekran görüntüsü", ""),
     ("mobil", "Telefon görünümü", ""),
+    ("yan-yana", "Genişlikler yan yana", ""),
     ("genislik ", "Sayfa genişliğini ayarla (px)", "Ctrl+Shift+M"),
     ("izle ", "Klasör değişince sayfayı yenile", ""),
     ("kaynak", "Sayfa kaynağı", "Ctrl+U"),
-    ("cerez ", "Bu siteye çerez koy: ad=değer (değer boşsa siler)", ""),
-    ("yerel ", "localStorage'a yaz: ad=değer (değer boşsa siler)", ""),
+    ("cerez ", "Çerez koy: ad=değer", ""),
+    ("yerel ", "localStorage'a yaz: ad=değer", ""),
     ("temizle", "Bu sitenin çerez ve verisini sil", ""),
     ("ram", "RAM dökümü", "Ctrl+M"),
     ("uyut", "Diğer sekmeleri uyut", ""),
@@ -40,12 +44,14 @@ pub const LIST: &[(&str, &str, &str)] = &[
     ("jwt ", "JWT içeriğini göster", ""),
     ("epoch ", "Unix zamanını çevir", ""),
     ("hex ", "Onluk, onaltılık, ikilik", ""),
+    ("renk", "Ekrandan renk al", ""),
+    ("guncelle", "Yeni sürüm var mı bak", ""),
     ("yardim", "Yardım", ""),
 ];
 
 /// Linux arayüzünde (GTK) henüz olmayan komutlar.
 #[cfg(any(gtk, test))]
-pub const NOT_ON_GTK: &[&str] = &["ag", "konsol", "depo", "cerez", "yerel"];
+pub const NOT_ON_GTK: &[&str] = &["ag", "konsol", "depo", "cerez", "yerel", "istek", "ortam", "sahte", "yan-yana", "guncelle"];
 
 /// Yardım metninden verilen komutların satırlarını çıkarır.
 pub fn without(help: &str, commands: &[&str]) -> String {

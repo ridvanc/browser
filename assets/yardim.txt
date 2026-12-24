@@ -7,6 +7,10 @@ Adres çubuğuna > ile başlayarak yaz (Ctrl+K).
   >konsol         Sayfanın yazdıkları ve hataları (Ctrl+Shift+J)
   >konsol 1+1     İfadeyi sayfada çalıştır
   >depo           Çerezler, localStorage, sessionStorage (Ctrl+Shift+D)
+  >istek ad       Kayıtlı isteği gönder
+  >ortam ad       API değişkenlerinin ortamı: yerel, canlı…
+  >sahte          Sahte yanıtlar: isteğe sunucuya gitmeden kendi yanıtını döndür
+  >sahte /api/urun* {"ad": "deneme"}     (>sahte POST /giris 401 hata · >sahte sil)
   >not            Not defteri (Ctrl+J), kendiliğinden kaydedilir
   >izle ~/proje   Dosya değişince bu sekmeyi yenile
   >oku            Okuma görünümü
@@ -24,6 +28,7 @@ RAM
 
 GELİŞTİRME
   >mobil          390 px genişlik ve iPhone kimliği
+  >yan-yana       Aynı sayfa telefon, tablet ve masaüstü genişliğinde
   >genislik 768   Sayfayı bu genişliğe al (0 = tam)
   >kaynak         Sayfa kaynağı (Ctrl+U)
   >cerez ad=değer Bu siteye çerez koy (değer boşsa siler)
@@ -35,12 +40,15 @@ ARAÇLAR (sonuç panoya da kopyalanır)
   >url metin      URL kodla           >urlcoz ...   Çöz
   >jwt ...        JWT içeriğini göster (imzayı doğrulamaz)
   >epoch 1700000000   Zamana çevir (boşsa şimdi)
+  >renk           Ekrandan renk al (Windows ve macOS)
+  >renk #ee6633   Rengi hex, rgb ve hsl yaz; iki renk verirsen karşıtlığını
   >hex 255        Onluk, onaltılık, ikilik
 
 DİĞER
   >engelleyici    Bu sekmede reklam engelleyiciyi aç/kapat
   >engelle        Kendi engelleme listeni düzenle
   >ayarlar        Ayar dosyasını aç
+  >guncelle       Yeni sürüm var mı bak, yayın sayfasını aç
   >indirilenler   İndirilenler klasörü
 
 ADRES ÇUBUĞU

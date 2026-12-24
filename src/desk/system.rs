@@ -13,6 +13,21 @@ pub struct Process {
 
 pub use platform::{measure, open_external};
 
+/// macOS'in kendi ekran büyüteci.
+#[cfg(target_os = "macos")]
+pub fn pick_color(done: impl Fn(Result<[u8; 3], String>) + 'static) {
+    use objc2_app_kit::{NSColor, NSColorSampler, NSColorSpace};
+    let chosen = block2::RcBlock::new(move |color: *mut NSColor| {
+        let color = unsafe { color.as_ref() }.and_then(|color| color.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace()));
+        let byte = |part: f64| (part.clamp(0.0, 1.0) * 255.0).round() as u8;
+        done(match color {
+            Some(color) => Ok([byte(color.redComponent()), byte(color.greenComponent()), byte(color.blueComponent())]),
+            None => Err("Renk seçmekten vazgeçildi".to_string()),
+        });
+    });
+    unsafe { NSColorSampler::new().showSamplerWithSelectionHandler(&chosen) };
+}
+
 pub fn is_listening(port: u16) -> bool {
     platform::is_listening(port)
 }
