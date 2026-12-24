@@ -128,12 +128,11 @@ pub fn build_window(app: &App) {
         }
         let entry = gtk_entry_new();
         gtk_entry_set_placeholder_text(entry, c("Adres, arama, :3000 ya da >komut").as_ptr());
-        gtk_entry_set_width_chars(entry, 78);
+        gtk_entry_set_width_chars(entry, 26);
         gtk_widget_set_hexpand(entry, 1);
         click(entry, "activate", on_enter, app);
         click(entry, "changed", on_typed, app);
         let suggestions = completion(entry, app);
-        gtk_header_bar_set_custom_title(toolbar, entry);
         let menu = icon_button("open-menu-symbolic", "Menü", on_menu, app);
         let new_tab = icon_button("list-add-symbolic", "Yeni sekme (Ctrl+T)", on_new_tab, app);
         let ram = gtk_button_new_with_label(c("… MB").as_ptr());
@@ -141,6 +140,11 @@ pub fn build_window(app: &App) {
         gtk_widget_set_valign(ram, 3);
         gtk_widget_set_tooltip_text(ram, c("Tarayıcının toplam RAM kullanımı (Ctrl+M)").as_ptr());
         click(ram, "clicked", on_ram, app);
+        // Adres çubuğu ile sekmeler aynı satırdadır; sekmeler çoğaldıkça adres daralır
+        let title_row = gtk_box_new(HORIZONTAL, 8);
+        gtk_widget_set_hexpand(title_row, 1);
+        gtk_box_pack_start(title_row, entry, 1, 1, 0);
+        gtk_header_bar_set_custom_title(toolbar, title_row);
         for button in [menu, new_tab, ram] {
             gtk_header_bar_pack_end(toolbar, button);
         }
@@ -148,12 +152,14 @@ pub fn build_window(app: &App) {
 
         // Sekmeler
         let notebook = gtk_notebook_new();
-        gtk_notebook_set_scrollable(notebook, 1);
         gtk_notebook_set_show_border(notebook, 0);
-        gtk_notebook_set_tab_pos(notebook, if app.settings.side_tabs { 0 } else { 2 });
+        add_class(notebook, "serit");
         on4_int(notebook, c("switch-page").as_ptr(), on_switch, app.data(), NULL, 0);
+        let content = gtk_notebook_new();
+        gtk_notebook_set_show_tabs(content, 0);
+        gtk_notebook_set_show_border(content, 0);
         let overlay = gtk_overlay_new();
-        gtk_container_add(overlay, notebook);
+        gtk_container_add(overlay, content);
         let status = label("", "durum");
         gtk_label_set_ellipsize(status, 2);
         gtk_label_set_max_width_chars(status, 110);
@@ -193,8 +199,14 @@ pub fn build_window(app: &App) {
         start_hidden(find_bar);
 
         let row = gtk_box_new(HORIZONTAL, 0);
-        gtk_box_pack_start(row, overlay, 1, 1, 0);
-        gtk_box_pack_start(row, side, 0, 0, 0);
+        gtk_box_pack_end(row, side, 0, 0, 0);
+        gtk_box_pack_end(row, overlay, 1, 1, 0);
+        let strip = gtk_scrolled_window_new(NULL, NULL);
+        gtk_scrolled_window_set_propagate_natural_width(strip, 1);
+        gtk_container_add(strip, notebook);
+        put_tabs(strip, notebook, title_row, row, app.settings.side_tabs);
+        ask3(notebook, c("size-allocate").as_ptr(), on_tabs_placed, app.data(), NULL, 0);
+        ask3(title_row, c("size-allocate").as_ptr(), on_title_size, app.data(), NULL, 0);
         let column = gtk_box_new(VERTICAL, 0);
         gtk_box_pack_start(column, row, 1, 1, 0);
         gtk_box_pack_start(column, find_bar, 0, 0, 0);
@@ -212,6 +224,10 @@ pub fn build_window(app: &App) {
             ram,
             menu,
             notebook,
+            content,
+            strip,
+            title_row,
+            row,
             side,
             notes,
             find_bar,
@@ -223,6 +239,102 @@ pub fn build_window(app: &App) {
         g_timeout_add_seconds(10, on_tick, app.data());
         g_timeout_add_seconds(2, on_first_tick, app.data());
     }
+}
+
+/// Sekme şeridini adres çubuğunun yanına ya da sola koyar.
+fn put_tabs(strip: P, notebook: P, title_row: P, row: P, left: bool) {
+    unsafe {
+        g_object_ref(strip);
+        let old = gtk_widget_get_parent(strip);
+        if !old.is_null() {
+            gtk_container_remove(old, strip);
+        }
+        gtk_notebook_set_tab_pos(notebook, if left { 0 } else { 2 });
+        // 1 = gerekince kaydırma çubuğu, 2 = hiç, 3 = çubuksuz kaydırma
+        gtk_scrolled_window_set_policy(strip, if left { 2 } else { 3 }, if left { 1 } else { 2 });
+        // 3 = ortala, 0 = doldur
+        gtk_widget_set_valign(strip, if left { 0 } else { 3 });
+        gtk_box_pack_start(if left { row } else { title_row }, strip, 0, 1, 0);
+        g_object_unref(strip);
+    }
+}
+
+extern "C" fn on_title_size(row: P, _allocation: P, data: P) -> i32 {
+    let app = app(data);
+    let width = unsafe { gtk_widget_get_allocated_width(row) };
+    if app.title_width.replace(width) != width {
+        unsafe { g_idle_add(fit_later, data) };
+    }
+    0
+}
+
+extern "C" fn fit_later(data: P) -> i32 {
+    fit_tabs(app(data));
+    0
+}
+
+/// Sekmeleri adres çubuğunun yanındaki yere sığdırır. Yer azaldıkça önce başlıklar kısalır,
+/// sonra etkin olmayanların kapatma düğmesi, en son da yazısı gizlenir.
+pub fn fit_tabs(app: &App) {
+    const ADDRESS: i32 = 250;
+    const TEXT: i32 = 130;
+    const ACTIVE_TEXT: i32 = 60;
+    /// Sekmenin yazı dışında kapladığı yer: simge, boşluklar; ikincisinde kapatma düğmesi de var
+    const SMALL: i32 = 45;
+    const FULL: i32 = 72;
+    let ui = app.ui.get();
+    let tabs = app.tabs.borrow();
+    if tabs.is_empty() || ui.strip.is_null() || app.quitting.get() {
+        return;
+    }
+    let side = unsafe { gtk_notebook_get_tab_pos(ui.notebook) } == 0;
+    let space = app.title_width.get() - ADDRESS;
+    let count = tabs.len() as i32;
+    let equal = space / count - FULL;
+    let roomy = side || equal >= 45;
+    let others = (space - ACTIVE_TEXT - FULL) / (count - 1).max(1) - SMALL;
+    for tab in tabs.iter() {
+        let active = tab.id == app.active.get();
+        let text = if side {
+            TEXT
+        } else if roomy {
+            equal.min(TEXT)
+        } else if active {
+            ACTIVE_TEXT
+        } else {
+            others.min(TEXT)
+        };
+        unsafe {
+            gtk_widget_set_size_request(tab.label, text.max(28), -1);
+            if text >= 28 { gtk_widget_show(tab.label) } else { gtk_widget_hide(tab.label) }
+            if roomy || active { gtk_widget_show(tab.close) } else { gtk_widget_hide(tab.close) }
+        }
+    }
+}
+
+/// Sekmeler sığmıyorsa etkin olan görünür kalsın. Yerleşim bitince çalışır.
+extern "C" fn reveal_later(data: P) -> i32 {
+    let app = app(data);
+    let ui = app.ui.get();
+    if app.quitting.get() {
+        return 0;
+    }
+    let tabs = app.tabs.borrow();
+    if let Some(tab) = tabs.iter().find(|t| t.id == app.active.get()) {
+        let (mut x, mut y) = (0, 0);
+        unsafe {
+            if gtk_widget_translate_coordinates(tab.label_box, ui.notebook, 0, 0, &mut x, &mut y) != 0 {
+                let right = x + gtk_widget_get_allocated_width(tab.label_box);
+                gtk_adjustment_clamp_page(gtk_scrolled_window_get_hadjustment(ui.strip), (x - 40).max(0) as f64, (right + 40) as f64);
+            }
+        }
+    }
+    0
+}
+
+extern "C" fn on_tabs_placed(_notebook: P, _allocation: P, data: P) -> i32 {
+    unsafe { g_idle_add(reveal_later, data) };
+    0
 }
 
 /// `show_all` ile açılmayan, istenince gösterilen bölüm.
@@ -448,8 +560,7 @@ pub fn tab_label(app: &App) -> TabLabel {
         let icon = gtk_image_new();
         let text = label("", "");
         gtk_label_set_ellipsize(text, 3);
-        gtk_label_set_width_chars(text, 18);
-        gtk_label_set_max_width_chars(text, 18);
+        gtk_label_set_width_chars(text, 3);
         let close = icon_button("window-close-symbolic", "Sekmeyi kapat (Ctrl+W)", on_tab_close, app);
         gtk_box_pack_start(row, icon, 0, 0, 0);
         gtk_box_pack_start(row, text, 1, 1, 0);
@@ -717,9 +828,10 @@ pub fn save_notes(app: &App) {
 }
 
 pub fn toggle_side_tabs(app: &App) {
-    let notebook = app.ui.get().notebook;
-    // 0 = sol, 2 = üst
-    unsafe { gtk_notebook_set_tab_pos(notebook, if gtk_notebook_get_tab_pos(notebook) == 0 { 2 } else { 0 }) };
+    let ui = app.ui.get();
+    let left = unsafe { gtk_notebook_get_tab_pos(ui.notebook) } == 0;
+    put_tabs(ui.strip, ui.notebook, ui.title_row, ui.row, !left);
+    fit_tabs(app);
 }
 
 extern "C" fn on_popover_closed(popover: P, _: P) {

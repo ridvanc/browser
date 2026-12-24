@@ -212,6 +212,16 @@ impl Page {
         let _ = self.view.reload();
     }
 
+    /// Ses çalan sekme uyutulmaz.
+    pub fn is_playing(&self) -> bool {
+        #[cfg(windows)]
+        return win::is_playing(&self.view);
+        #[cfg(target_os = "macos")]
+        return mac::is_playing(&self.view);
+        #[cfg(target_os = "linux")]
+        false
+    }
+
     pub fn set_blocker(&self, on: bool) {
         self.blocker.set(on);
         #[cfg(target_os = "macos")]
@@ -272,7 +282,7 @@ pub mod win {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
         AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler, NavigationCompletedEventHandler,
-        ServerCertificateErrorDetectedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
+        ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
     use windows::core::{HSTRING, Interface, PWSTR, w};
@@ -323,17 +333,16 @@ pub mod win {
         // Yeni arayüz, başka kaynaktan gelen çerçeveleri ve işçileri de kapsar.
         let newer = core.cast::<ICoreWebView2_22>().ok();
         for domain in domains.iter() {
-            for pattern in [format!("*://{domain}/*"), format!("*://*.{domain}/*")] {
-                let pattern = HSTRING::from(pattern);
-                unsafe {
-                    match &newer {
-                        Some(core) => core.AddWebResourceRequestedFilterWithRequestSourceKinds(
-                            &pattern,
-                            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-                            COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-                        )?,
-                        None => core.AddWebResourceRequestedFilter(&pattern, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?,
-                    }
+            // Kaba eleme: alt alan adlarını ve portlu adresleri de yakalar. Kararı aşağıdaki işleyici verir
+            let pattern = HSTRING::from(format!("*://*{domain}*"));
+            unsafe {
+                match &newer {
+                    Some(core) => core.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                        &pattern,
+                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                        COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                    )?,
+                    None => core.AddWebResourceRequestedFilter(&pattern, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?,
                 }
             }
         }
@@ -358,6 +367,14 @@ pub mod win {
             Ok(())
         }));
         unsafe { core.add_WebResourceRequested(&handler, &mut token)? };
+
+        // Tek sayfalık uygulamanın yeni adresi, sayfanın bildiriminden sonra buraya düşer
+        let post = proxy.clone();
+        let handler = SourceChangedEventHandler::create(Box::new(move |_, _| {
+            let _ = post.send_event(Event::Moved(id));
+            Ok(())
+        }));
+        unsafe { core.add_SourceChanged(&handler, &mut token)? };
 
         // Kapalı yerel sunucuda Edge'in hata sayfası yerine kendi ekranımız çıkar
         let post = proxy.clone();
@@ -389,6 +406,12 @@ pub mod win {
             Ok(())
         }));
         unsafe { core.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(&handler, &mut token) }
+    }
+
+    pub fn is_playing(view: &WebView) -> bool {
+        let mut playing = windows::core::BOOL::default();
+        let core = view.webview().cast::<ICoreWebView2_8>();
+        core.is_ok_and(|core| unsafe { core.IsDocumentPlayingAudio(&mut playing) }.is_ok()) && playing.as_bool()
     }
 
     /// Chrome DevTools komutu; yanıtı JSON metnidir, hata olursa boştur.
@@ -472,6 +495,12 @@ pub mod mac {
                 manager.addContentRuleList(list);
             }
         });
+    }
+
+    pub fn is_playing(view: &WebView) -> bool {
+        let view = view.webview();
+        // Genel arayüzde karşılığı yok; Safari'nin sekme hoparlörü de buna bakar
+        view.respondsToSelector(objc2::sel!(_isPlayingAudio)) && unsafe { msg_send![&view, _isPlayingAudio] }
     }
 
     pub fn reload_from_origin(view: &WebView) {

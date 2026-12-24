@@ -154,7 +154,7 @@ try:
     tuy(">uyut")
     bekle("arka sekme uyuyor", lambda: [s["bellekte"] for s in durum()["sekmeler"]] == [True, False])
     time.sleep(3)
-    print(f"       RAM: 2 sekme {once} MB, biri uyuyunca {durum()['ram_mb']} MB")
+    print(f"       RAM: 2 sekme {once} MB, biri uyuyunca {durum()['ram_mb']} MB; {durum()['surecler']}")
     tuy(">sekme 2")
     bekle("uyanan sekme kaldığı yere dönüyor", lambda: etkin()["bellekte"] and not etkin()["yukleniyor"] and etkin()["kaydirma"] == 3000)
 

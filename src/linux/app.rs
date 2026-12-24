@@ -21,7 +21,16 @@ pub struct Ui {
     pub suggestions: P,
     pub ram: P,
     pub menu: P,
+    /// Sekme başlıkları: üstte adres çubuğunun yanında ya da solda. Sayfaları boştur
     pub notebook: P,
+    /// Sekmelerin içeriği; `notebook` ne gösteriyorsa onu gösterir
+    pub content: P,
+    /// `notebook`u taşıyan kaydırılabilir alan
+    pub strip: P,
+    /// Başlık çubuğunda adres ve sekmelerin satırı
+    pub title_row: P,
+    /// Pencerenin gövdesi: soldaki sekmeler, içerik, notlar
+    pub row: P,
     pub side: P,
     pub notes: P,
     pub find_bar: P,
@@ -34,6 +43,8 @@ pub struct Tab {
     pub id: u64,
     /// Sekmenin defterdeki kutusu; sekme yaşadıkça değişmez
     pub page: P,
+    /// Başlık şeridindeki boş yeri
+    pub slot: P,
     pub label: P,
     pub icon: P,
     /// Sitenin kendi simgesi geldi mi
@@ -99,6 +110,8 @@ pub struct App {
     pub saved_session: RefCell<String>,
     pub status_until: Cell<u64>,
     pub quitting: Cell<bool>,
+    /// Adres ve sekmelere ayrılan genişlik
+    pub title_width: Cell<i32>,
     /// Oturum yüklenirken GTK'nın kendi seçtiği sekmeler uyandırılmaz
     pub restoring: Cell<bool>,
 }
@@ -138,6 +151,10 @@ impl App {
                 ram: NULL,
                 menu: NULL,
                 notebook: NULL,
+                content: NULL,
+                strip: NULL,
+                title_row: NULL,
+                row: NULL,
                 side: NULL,
                 notes: NULL,
                 find_bar: NULL,
@@ -159,6 +176,7 @@ impl App {
             saved_session: RefCell::new(String::new()),
             status_until: Cell::new(0),
             quitting: Cell::new(false),
+            title_width: Cell::new(900),
             restoring: Cell::new(false),
         }
     }
@@ -192,7 +210,7 @@ impl App {
     }
 
     pub fn tab_of_page(&self, page: P) -> Option<Tab> {
-        self.tabs.borrow().iter().find(|t| t.page == page).cloned()
+        self.tabs.borrow().iter().find(|t| t.slot == page).cloned()
     }
 
     /// Sekmenin saklanan alanlarını değiştirir. `change` içinde GTK çağrılmamalı.
@@ -216,9 +234,11 @@ impl App {
             unsafe { gtk_notebook_get_current_page(notebook) + 1 }
         };
         let page = unsafe { gtk_box_new(1, 0) };
+        let slot = unsafe { gtk_box_new(1, 0) };
         self.tabs.borrow_mut().push(Tab {
             id,
             page,
+            slot,
             label: label.text,
             icon: label.icon,
             has_icon: false,
@@ -244,9 +264,12 @@ impl App {
         ui::refresh_label(self, id);
         unsafe {
             gtk_widget_show_all(page);
-            gtk_notebook_insert_page(notebook, page, label.outer, position);
-            gtk_notebook_set_tab_reorderable(notebook, page, 1);
+            gtk_widget_show_all(slot);
+            gtk_notebook_insert_page(self.ui.get().content, page, NULL, -1);
+            gtk_notebook_insert_page(notebook, slot, label.outer, position);
+            gtk_notebook_set_tab_reorderable(notebook, slot, 1);
         }
+        ui::fit_tabs(self);
         id
     }
 
@@ -276,7 +299,7 @@ impl App {
     pub fn select(&self, id: u64) {
         if let Some(tab) = self.tab(id) {
             let notebook = self.ui.get().notebook;
-            unsafe { gtk_notebook_set_current_page(notebook, gtk_notebook_page_num(notebook, tab.page)) };
+            unsafe { gtk_notebook_set_current_page(notebook, gtk_notebook_page_num(notebook, tab.slot)) };
             // Zaten seçiliyse GTK haber vermez
             if self.active.get() != id {
                 self.activated(id);
@@ -290,6 +313,11 @@ impl App {
         self.change(previous, |t| t.last_used = now());
         self.active.set(id);
         self.change(id, |t| t.last_used = now());
+        if let Some(tab) = self.tab(id) {
+            let content = self.ui.get().content;
+            unsafe { gtk_notebook_set_current_page(content, gtk_notebook_page_num(content, tab.page)) };
+        }
+        ui::fit_tabs(self);
         self.wake(id);
         ui::hide_find(self);
         ui::refresh_toolbar(self, true);
@@ -401,7 +429,13 @@ impl App {
             return;
         }
         let notebook = self.ui.get().notebook;
-        unsafe { gtk_notebook_remove_page(notebook, gtk_notebook_page_num(notebook, tab.page)) };
+        let content = self.ui.get().content;
+        unsafe {
+            // Önce başlık: komşu sekme seçilip içeriği gösterilsin
+            gtk_notebook_remove_page(notebook, gtk_notebook_page_num(notebook, tab.slot));
+            gtk_notebook_remove_page(content, gtk_notebook_page_num(content, tab.page));
+        }
+        ui::fit_tabs(self);
     }
 
     pub fn reopen_closed(&self) {
@@ -539,7 +573,7 @@ impl App {
         self.restoring.set(false);
         if let Some(tab) = self.tab(active) {
             let notebook = self.ui.get().notebook;
-            unsafe { gtk_notebook_set_current_page(notebook, gtk_notebook_page_num(notebook, tab.page)) };
+            unsafe { gtk_notebook_set_current_page(notebook, gtk_notebook_page_num(notebook, tab.slot)) };
             if self.active.get() != active {
                 self.activated(active);
             }

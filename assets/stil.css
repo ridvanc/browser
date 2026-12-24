@@ -33,19 +33,19 @@ button.ram { font-weight: bold; font-size: 9.5pt; border-radius: 14px; padding: 
 button.ram.orta { background: alpha(@orta, 0.16); color: @orta; }
 button.ram.kotu { background: alpha(@kotu, 0.18); color: @kotu; }
 
-/* Sekmeler */
-notebook > header { background: @yuzey; border: none; box-shadow: none; padding: 4px 6px 0 6px; }
-notebook > header.left { padding: 6px 4px; border-right: 1px solid @cizgi; }
-notebook > header > tabs { margin: 0; }
-notebook > header > tabs > tab {
+/* Sekmeler: üstte adres çubuğuyla aynı satırda, Ctrl+B ile solda */
+notebook.serit, notebook.serit > stack { background: @yuzey; }
+notebook.serit > header { background: @yuzey; border: none; box-shadow: none; padding: 0; }
+notebook.serit > header.left { padding: 6px 4px; border-right: 1px solid @cizgi; }
+notebook.serit > header > tabs { margin: 0; }
+notebook.serit > header > tabs > tab {
   background: transparent; color: @soluk; border: none; box-shadow: none; outline: none;
-  border-radius: 9px 9px 0 0; margin: 0 1px; padding: 4px 8px; min-height: 24px;
+  border-radius: 8px; margin: 0 1px; padding: 3px 8px; min-height: 24px;
 }
-notebook > header.left > tabs > tab { border-radius: 8px; margin: 1px 0; }
-notebook > header > tabs > tab:hover { background: alpha(@kabarik, 0.6); }
-notebook > header > tabs > tab:checked { background: @zemin; color: @yazi; }
-notebook > header.left > tabs > tab:checked { background: @kabarik; }
-notebook > header > tabs > tab button { padding: 0; min-height: 18px; min-width: 18px; border-radius: 6px; color: @soluk; }
+notebook.serit > header.left > tabs > tab { margin: 1px 0; }
+notebook.serit > header > tabs > tab:hover { background: alpha(@kabarik, 0.6); }
+notebook.serit > header > tabs > tab:checked { background: @kabarik; color: @yazi; }
+notebook.serit > header > tabs > tab button { padding: 0; min-height: 18px; min-width: 18px; border-radius: 6px; color: @soluk; }
 .uyuyor { opacity: 0.45; }
 
 /* Açılır kutular ve menü */

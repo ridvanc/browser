@@ -81,7 +81,7 @@ pub fn build(app: &App) -> P {
         gtk_widget_set_margin_start(right, 6);
         gtk_widget_set_size_request(left, 300, -1);
         gtk_widget_set_size_request(right, 300, -1);
-        let width = gtk_widget_get_allocated_width(app.ui.get().notebook);
+        let width = gtk_widget_get_allocated_width(app.ui.get().content);
         gtk_paned_set_position(split, if width > 700 { width * 45 / 100 } else { 540 });
         gtk_box_pack_start(column, split, 1, 1, 0);
 

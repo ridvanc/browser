@@ -46,7 +46,7 @@ const EXTERNAL: &[&str] = &[
     "discord", "tg", "whatsapp", "figma", "notion", "linear", "x-github-client", "docker-desktop", "postman", "spotify",
 ];
 
-#[cfg_attr(target_os = "linux", allow(dead_code))] // bazı olayları yalnızca WebView2 ya da WKWebView yollar
+#[cfg_attr(not(windows), allow(dead_code))] // bazı olayları yalnızca WebView2 ya da WKWebView yollar
 pub enum Event {
     /// Kendi arayüzümüzden: ["ad", değer...]
     Ui(String),
@@ -55,6 +55,8 @@ pub enum Event {
     Title(u64, String),
     /// (sekme, bitti mi, adres)
     Loading(u64, bool, String),
+    /// Adres, yükleme olmadan değişmiş olabilir
+    Moved(u64),
     Failed(u64, String, String),
     Open { opener: u64, url: String, background: bool },
     External(String),
@@ -361,7 +363,7 @@ impl Desk {
             waiting: Vec::new(),
             watching: None,
             servers: Vec::new(),
-            insets: [0.0, 88.0, 0.0, 0.0, 0.0],
+            insets: [0.0, 44.0, 0.0, 0.0, 0.0],
             side,
             ram: Vec::new(),
             ready: false,
@@ -623,7 +625,7 @@ impl Desk {
                 id: t.id,
                 awake: t.page.is_some(),
                 active: t.id == self.active,
-                busy: t.dirty || t.keep_awake || t.page.as_ref().is_some_and(|p| p.view.is_devtools_open()),
+                busy: t.dirty || t.keep_awake || t.page.as_ref().is_some_and(|p| p.view.is_devtools_open() || p.is_playing()),
                 last_used: t.last_used,
             })
             .collect();
@@ -779,6 +781,7 @@ impl Desk {
                     self.history_changed = true;
                 }
             }
+            Event::Moved(id) => self.page_said(id, "adres"),
             Event::Loading(id, finished, url) => self.loading(id, finished, &url),
             Event::Failed(id, url, detail) => {
                 let Some(tab) = self.tab(id) else { return };

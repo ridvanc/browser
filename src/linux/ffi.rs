@@ -39,6 +39,7 @@ unsafe extern "C" {
     pub fn g_free(p: P);
     pub fn g_strfreev(p: *mut *mut c_char);
     pub fn g_object_unref(o: P);
+    pub fn g_object_ref(o: P) -> P;
     pub fn g_bytes_new(data: *const u8, size: usize) -> P;
     pub fn g_bytes_unref(b: P);
     pub fn g_list_free(list: P);
@@ -110,6 +111,13 @@ unsafe extern "C" {
     pub fn gtk_container_set_border_width(w: P, width: u32);
     pub fn gtk_box_new(vertical: i32, spacing: i32) -> P;
     pub fn gtk_box_pack_start(parent: P, child: P, expand: i32, fill: i32, padding: u32);
+    pub fn gtk_box_pack_end(parent: P, child: P, expand: i32, fill: i32, padding: u32);
+    pub fn gtk_scrolled_window_set_propagate_natural_width(s: P, on: i32);
+    pub fn gtk_scrolled_window_get_hadjustment(s: P) -> P;
+    pub fn gtk_adjustment_clamp_page(a: P, lower: f64, upper: f64);
+    pub fn gtk_widget_translate_coordinates(from: P, to: P, x: i32, y: i32, out_x: *mut i32, out_y: *mut i32) -> i32;
+    pub fn gtk_container_remove(container: P, child: P);
+    pub fn gtk_widget_get_parent(w: P) -> P;
     pub fn gtk_overlay_new() -> P;
     pub fn gtk_overlay_add_overlay(o: P, w: P);
     pub fn gtk_overlay_set_overlay_pass_through(o: P, w: P, pass: i32);
@@ -164,7 +172,6 @@ unsafe extern "C" {
     pub fn gtk_notebook_get_n_pages(n: P) -> i32;
     pub fn gtk_notebook_get_current_page(n: P) -> i32;
     pub fn gtk_notebook_set_current_page(n: P, page: i32);
-    pub fn gtk_notebook_set_scrollable(n: P, on: i32);
     pub fn gtk_notebook_set_show_border(n: P, on: i32);
     pub fn gtk_notebook_set_show_tabs(n: P, on: i32);
     pub fn gtk_notebook_set_tab_reorderable(n: P, child: P, on: i32);

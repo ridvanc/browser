@@ -106,8 +106,10 @@ $("ram").addEventListener("click", () => (panel === "ram" ? panelAc("") : yolla(
 $("menu").addEventListener("click", () => panelAc(panel === "menu" ? "" : "menu"));
 $("panel-kapat").addEventListener("click", () => panelAc(""));
 if (mac) {
-  $("ust").addEventListener("mousedown", (event) => event.target === $("ust") && event.button === 0 && event.detail === 1 && yolla("surukle"));
-  $("ust").addEventListener("dblclick", (event) => event.target === $("ust") && yolla("buyut"));
+  // Pencere, üst çubuğun boş yerinden taşınır
+  const bosluk = (event) => event.target === $("ust") || event.target === $("sekmeler");
+  $("ust").addEventListener("mousedown", (event) => bosluk(event) && event.button === 0 && event.detail === 1 && yolla("surukle"));
+  $("ust").addEventListener("dblclick", (event) => bosluk(event) && yolla("buyut"));
 }
 
 // --- Sağ panel ---
@@ -304,7 +306,7 @@ window.tuy = {
     $("ilerleme").hidden = !yeni.sekmeler.find((s) => s.id === yeni.etkin)?.yukleniyor;
     $("ram").textContent = yeni.ram + " MB";
     $("ram").className = yeni.ram_sinif;
-    document.querySelector("main").classList.toggle("yan", yeni.yan);
+    if (degisti("yan")) yeni.yan ? document.querySelector("main").prepend($("sekmeler")) : $("ust").insertBefore($("sekmeler"), $("ram"));
     if (panel) panelCiz();
     olc();
   },
