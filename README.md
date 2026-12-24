@@ -4,6 +4,8 @@ Yazılımcılar için, az RAM kullanan tarayıcı. Linux, Windows ve macOS'te ç
 
 ![Sekmeler adres çubuğuyla aynı satırda](docs/sekmeler.png)
 
+Görüntüler Windows ve macOS arayüzünün Linux'taki geliştirme derlemesinden, GPU'suz ve 2x sanal ekranda alındı; sağ alttaki RAM sayısı bu yüzden yüksek. Gerçek ölçümler aşağıda.
+
 ## Ne kadar RAM?
 
 **Linux.** Aynı makinede, aynı sayfalarla, tarayıcının bütün süreçlerinin toplamı (PSS):
@@ -101,8 +103,6 @@ macOS'te `Ctrl` yerine `⌘` kullanılır; RAM dökümü `⌥⌘M`, geliştirici
 ![API istemcisi](docs/api.png)
 
 ![Genişlikler yan yana](docs/yan-yana.png)
-
-Bu görüntüler Windows ve macOS arayüzünün Linux'taki geliştirme derlemesinden, GPU'suz ve 2x sanal ekranda alındı. Alttaki RAM sayısı bu yüzden yüksektir; gerçek ölçümler yukarıdaki tablolardadır.
 
 ### Küçük araçlar
 

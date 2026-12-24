@@ -37,6 +37,14 @@ ortam = dict(os.environ, HOME=ev, APPDATA=os.path.join(ev, "r"), LOCALAPPDATA=os
 
 
 def dene(ad, desen, komut, yeni_sekme, kapat, ortam=None):
+    # Süreçler adına göre sayılıyor: az önce kapanan bir pencereden kalanlar sonuca karışmasın
+    for _ in range(20):
+        onceki = olc(desen)
+        if not onceki[0]:
+            break
+        time.sleep(1)
+    else:
+        yaz(f"{ad}: önceden açık olan (hepsine karışır)", onceki)
     surec = subprocess.Popen(komut, env=ortam, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(8)
     yaz(f"{ad}: boş", olc(desen))
