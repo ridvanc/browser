@@ -37,7 +37,7 @@ class Yanit(http.server.BaseHTTPRequestHandler):
             tur, govde = "text/javascript", "window.reklam=1"
         elif yol == "/api":
             tur, govde = "application/json", json.dumps({"ad": "tüy", "liste": [1, {"a": None}]})
-        elif yol == "/dosya.bin":
+        elif yol in ("/dosya.bin", "/alan"):
             govde = ""
         elif yol == "/spa/ikinci":
             govde = "<title>Spa</title>"
@@ -52,10 +52,14 @@ class Yanit(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"x" * 5000)
             return
+        if yol == "/alan":
+            govde = "<title>" + (self.headers.get("Cookie") or "temiz") + "</title>"
         veri = govde.replace("{b}", str(self.server.server_port)).encode()
         self.send_response(200)
         self.send_header("Content-Type", tur)
         self.send_header("Content-Length", str(len(veri)))
+        if yol == "/alan":
+            self.send_header("Set-Cookie", "oturum=1; Domain=site.localhost; Path=/; HttpOnly; Max-Age=999")
         self.end_headers()
         self.wfile.write(veri)
 
@@ -116,6 +120,7 @@ def bekle(ad, kosul, sure=15):
     print(("TAMAM  " if son else "HATA   ") + ad, flush=True)
     if not son:
         try:
+            print("       etkin:", json.dumps(etkin(), ensure_ascii=False), flush=True)
             print("       durum:", json.dumps(durum(), ensure_ascii=False)[:900], flush=True)
         except Exception as hata:
             print("       durum alınamadı:", hata, flush=True)
@@ -219,6 +224,14 @@ try:
     bekle("çerez ve depo kalıcı", lambda: etkin()["baslik"] == "a=12")
     tuy(">temizle")
     bekle("site verisi siliniyor", lambda: etkin()["baslik"] == "temiz")
+    if SISTEM != "Linux":  # Linux'taki deneme arayüzü çerezleri wry ile siler, o da Domain= olanları bulamaz
+        tuy(kok.replace("localhost", "site.localhost") + "/alan")
+        bekle("alan adı çerezi yokken", lambda: etkin()["baslik"] == "temiz")
+        tuy(">yenile")
+        bekle("alan adı çerezi gönderiliyor", lambda: etkin()["baslik"] == "oturum=1")
+        tuy(">temizle")
+        bekle("alan adı çerezi de siliniyor", lambda: etkin()["baslik"] == "temiz")
+        tuy(">kapat")
 
     tuy(">kaynak")
     bekle("sayfa kaynağı ayrı sekmede", lambda: etkin()["adres"] == "tuy:metin" and etkin()["baslik"].endswith("/cerez"))

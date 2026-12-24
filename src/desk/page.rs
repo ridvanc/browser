@@ -231,6 +231,23 @@ impl Page {
         mac::set_rules(&self.view, on);
     }
 
+    /// Siteye gönderilen çerezleri siler; bitince `done` çağrılır.
+    pub fn clear_cookies(&self, url: &str, done: impl Fn() + 'static) {
+        #[cfg(windows)]
+        if let Err(error) = win::clear_cookies(&self.view, address::host_of(url), done) {
+            eprintln!("tuy: çerezler alınamadı: {error}");
+        }
+        #[cfg(target_os = "macos")]
+        mac::clear_cookies(&self.view, address::host_of(url), done);
+        #[cfg(target_os = "linux")]
+        {
+            for cookie in self.view.cookies_for_url(url).unwrap_or_default() {
+                let _ = self.view.delete_cookie(&cookie);
+            }
+            done();
+        }
+    }
+
     /// Görünümün tamamını PNG olarak yazar; sonucu `done` alır. `size`: sayfanın eni ve boyu.
     #[allow(unused_variables)]
     pub fn screenshot(&self, path: PathBuf, size: (f64, f64), done: impl Fn(bool) + 'static) {
@@ -284,8 +301,8 @@ pub mod win {
     use crate::desk::{keys, system};
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
-        AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler, NavigationCompletedEventHandler,
-        ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
+        AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler, GetCookiesCompletedHandler,
+        NavigationCompletedEventHandler, ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
     use windows::core::{HSTRING, Interface, PWSTR, w};
@@ -411,6 +428,31 @@ pub mod win {
         unsafe { core.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(&handler, &mut token) }
     }
 
+    /// Siteye gönderilen çerezleri siler. wry'nin silmesi `Domain=` ile konanları bulamaz: baştaki noktayı atar.
+    pub fn clear_cookies(view: &WebView, host: &str, done: impl Fn() + 'static) -> windows::core::Result<()> {
+        let manager = unsafe { view.webview().cast::<ICoreWebView2_2>()?.CookieManager()? };
+        let (keeper, host) = (manager.clone(), host.to_string());
+        let handler = GetCookiesCompletedHandler::create(Box::new(move |_, list| {
+            let remove = |list: &ICoreWebView2CookieList| {
+                let mut count = 0;
+                unsafe { list.Count(&mut count)? };
+                for i in 0..count {
+                    let mut domain = PWSTR::null();
+                    let cookie = unsafe { list.GetValueAtIndex(i)? };
+                    unsafe { cookie.Domain(&mut domain)? };
+                    if address::cookie_applies(&host, &take_pwstr(domain)) {
+                        unsafe { keeper.DeleteCookie(&cookie)? };
+                    }
+                }
+                Ok(())
+            };
+            let result = list.as_ref().map_or(Ok(()), remove);
+            done(); // çerez silinemese de depolar silinsin
+            result
+        }));
+        unsafe { manager.GetCookies(windows::core::PCWSTR::null(), &handler) }
+    }
+
     pub fn is_playing(view: &WebView) -> bool {
         let mut playing = windows::core::BOOL::default();
         let core = view.webview().cast::<ICoreWebView2_8>();
@@ -451,11 +493,12 @@ pub mod mac {
     use objc2::{DefinedClass, Encoding, MainThreadMarker, MainThreadOnly, RefEncode, define_class, msg_send};
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
     use objc2_foundation::{
-        NSDictionary, NSError, NSString, NSURL, NSURLAuthenticationChallenge, NSURLAuthenticationMethodServerTrust,
+        NSArray, NSDictionary, NSError, NSHTTPCookie, NSString, NSURL, NSURLAuthenticationChallenge, NSURLAuthenticationMethodServerTrust,
         NSURLCredential, NSURLSessionAuthChallengeDisposition,
     };
     use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKNavigation, WKNavigationDelegate, WKWebView};
     use std::cell::RefCell;
+    use std::ptr::NonNull;
     use wry::WebViewExtMacOS;
 
     thread_local! {
@@ -498,6 +541,31 @@ pub mod mac {
                 manager.addContentRuleList(list);
             }
         });
+    }
+
+    /// Siteye gönderilen çerezleri siler. wry'nin silmesi `Domain=` ile konanları bulamaz: baştaki noktayı atar.
+    pub fn clear_cookies(view: &WebView, host: &str, done: impl Fn() + 'static) {
+        let store = unsafe { view.webview().configuration().websiteDataStore().httpCookieStore() };
+        let (keeper, host, done) = (store.clone(), host.to_string(), Rc::new(done));
+        let handler = RcBlock::new(move |all: NonNull<NSArray<NSHTTPCookie>>| {
+            let all = unsafe { all.as_ref() }.to_vec();
+            let ours: Vec<_> = all.into_iter().filter(|c| address::cookie_applies(&host, &c.domain().to_string())).collect();
+            if ours.is_empty() {
+                return done();
+            }
+            let left = Rc::new(Cell::new(ours.len()));
+            for cookie in &ours {
+                let (left, done) = (left.clone(), done.clone());
+                let deleted = RcBlock::new(move || {
+                    left.set(left.get() - 1);
+                    if left.get() == 0 {
+                        done();
+                    }
+                });
+                unsafe { keeper.deleteCookie_completionHandler(cookie, Some(&deleted)) };
+            }
+        });
+        unsafe { store.getAllCookies(&handler) };
     }
 
     pub fn is_playing(view: &WebView) -> bool {

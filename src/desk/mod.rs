@@ -71,6 +71,8 @@ pub enum Event {
     Capture(u64, String),
     CaptureReady(u64),
     Captured,
+    /// Sitenin çerezleri silindi, sıra sayfanın depolarında
+    CookiesCleared(u64),
     #[allow(dead_code)] // yalnızca macOS
     RulesReady,
     Tick,
@@ -825,6 +827,7 @@ impl Desk {
                 let _ = sender.send(self.state());
             }
             Event::Source(url, text) => self.show_text(&url, &text),
+            Event::CookiesCleared(id) => self.clear_storage(id),
             Event::Capture(id, size) => self.capture(id, &size),
             Event::CaptureReady(id) => self.capture_now(id, (0.0, 0.0)),
             Event::Captured => {
@@ -1332,15 +1335,27 @@ impl Desk {
     /// Yalnızca açık sitenin çerezlerini ve sayfa içi depolarını siler.
     fn clear_site(&self) {
         let (Some(page), Some(tab)) = (self.current_page(), self.current()) else { return };
-        for cookie in page.view.cookies_for_url(&tab.url).unwrap_or_default() {
-            let _ = page.view.delete_cookie(&cookie);
-        }
+        let (proxy, id) = (self.proxy.clone(), tab.id);
+        page.clear_cookies(&tab.url, move || {
+            let _ = proxy.send_event(Event::CookiesCleared(id));
+        });
+    }
+
+    fn clear_storage(&self, id: u64) {
+        let Some(tab) = self.tabs.iter().find(|t| t.id == id) else { return };
+        let Some(page) = &tab.page else { return };
+        // Güvenli sayılmayan http sayfasında `caches` ve `serviceWorker` yoktur: her adım ayrı denenir
         page.run(
-            "(async () => { try { localStorage.clear(); sessionStorage.clear();
-              for (const key of await caches.keys()) await caches.delete(key);
-              for (const db of await indexedDB.databases()) indexedDB.deleteDatabase(db.name);
-              for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister();
-            } catch (error) {} location.reload(); })()",
+            "(async () => {
+              for (const step of [
+                () => localStorage.clear(),
+                () => sessionStorage.clear(),
+                async () => { for (const key of await caches.keys()) await caches.delete(key); },
+                async () => { for (const db of await indexedDB.databases()) indexedDB.deleteDatabase(db.name); },
+                async () => { for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister(); },
+              ]) try { await step(); } catch (error) {}
+              location.reload();
+            })()",
         );
         self.note(&format!("{}: çerezler ve depolar silindi", address::host_of(&tab.url)), 5);
     }

@@ -201,6 +201,15 @@ pub fn host_of(url: &str) -> &str {
     }
 }
 
+/// Bu alan adına ait çerez `host` sitesine gönderilir mi? Baştaki nokta "alt alanlar da" demektir.
+#[cfg_attr(gtk, allow(dead_code))]
+pub fn cookie_applies(host: &str, domain: &str) -> bool {
+    let clean = |s: &str| s.trim_matches(['[', ']']).to_ascii_lowercase();
+    let (host, exact) = (clean(host), !domain.starts_with('.'));
+    let domain = clean(domain.trim_start_matches('.'));
+    !domain.is_empty() && (host == domain || (!exact && host.strip_suffix(&domain).is_some_and(|rest| rest.ends_with('.'))))
+}
+
 /// URL'nin portu; yazılmamışsa şemanınki.
 pub fn port_of(url: &str) -> Option<u16> {
     let (scheme, rest) = url.split_once("://")?;
@@ -276,6 +285,14 @@ mod tests {
             Input::Command(command) => format!("komut:{command}"),
             Input::Empty => "bos".to_string(),
         }
+    }
+
+    #[test]
+    fn cookies_match_their_site() {
+        assert!(cookie_applies("a.com", "a.com") && cookie_applies("a.com", ".a.com"));
+        assert!(cookie_applies("www.A.com", ".a.com") && cookie_applies("127.0.0.1", "127.0.0.1") && cookie_applies("[::1]", "::1"));
+        assert!(!cookie_applies("www.a.com", "a.com") && !cookie_applies("a.com", "www.a.com"));
+        assert!(!cookie_applies("ba.com", ".a.com") && !cookie_applies("a.com", "") && !cookie_applies("a.com", "."));
     }
 
     #[test]
