@@ -1,0 +1,42 @@
+TÜY KOMUTLARI
+Adres çubuğuna > ile başlayarak yaz (Ctrl+K).
+
+İŞ GÖRENLER
+  >api            API istemcisi (Ctrl+E). cURL yapıştır, cURL kopyala
+  >not            Not defteri (Ctrl+J), kendiliğinden kaydedilir
+  >izle ~/proje   Dosya değişince bu sekmeyi yenile
+  >oku            Okuma görünümü
+  >gece           Sayfayı koyulaştır
+  >ekran          Sayfanın tamamını PNG olarak kaydet
+  >yan            Sekmeleri yana al (Ctrl+B)
+  >gizli          Gizli pencere (Ctrl+Shift+N)
+
+RAM
+  >ram            Belleğin dökümü (Ctrl+M)
+  >uyut           Diğer bütün sekmeleri uyut
+  >uyanik         Bu sekme uyutulmasın / uyutulabilsin
+  >js             Bu sekmede JavaScript aç/kapat
+  >resim          Bu sekmede resimleri aç/kapat
+
+GELİŞTİRME
+  >mobil          390 px genişlik ve iPhone kimliği
+  >genislik 768   Sayfayı bu genişliğe al (0 = tam)
+  >kaynak         Sayfa kaynağı (Ctrl+U)
+  >temizle        Yalnızca bu sitenin çerez ve verisini sil
+
+ARAÇLAR (sonuç panoya da kopyalanır)
+  >b64 metin      Base64 yap          >b64coz ...   Çöz
+  >url metin      URL kodla           >urlcoz ...   Çöz
+  >jwt ...        JWT içeriğini göster (imzayı doğrulamaz)
+  >epoch 1700000000   Zamana çevir (boşsa şimdi)
+  >hex 255        Onluk, onaltılık, ikilik
+
+DİĞER
+  >engelleyici    Bu sekmede reklam engelleyiciyi aç/kapat
+  >engelle        Kendi engelleme listeni düzenle
+  >ayarlar        Ayar dosyasını aç
+  >indirilenler   İndirilenler klasörü
+
+ADRES ÇUBUĞU
+  :3000/api       http://localhost:3000/api
+  gh webkit       GitHub'da ara (so, mdn, npm, py, rs, dh, g, yt)

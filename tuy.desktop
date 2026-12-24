@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Tüy
+GenericName=Web Tarayıcısı
+Comment=Yazılımcılar için az RAM kullanan tarayıcı
+Exec=tuy %U
+Icon=io.github.ridvanc.tuy
+Terminal=false
+Categories=Network;WebBrowser;Development;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=tuy
+Actions=gizli;
+
+[Desktop Action gizli]
+Name=Gizli Pencere
+Exec=tuy --gizli

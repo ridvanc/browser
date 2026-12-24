@@ -1,0 +1,85 @@
+/* Renkler koyu.css ve acik.css'ten gelir; sistem temasından bağımsızdır. */
+window, notebook, notebook > stack, scrolledwindow, viewport, flowbox, flowboxchild { background: @zemin; color: @yazi; }
+label { color: inherit; }
+separator { background: @cizgi; min-width: 1px; min-height: 1px; }
+tooltip, tooltip.background { background: @kabarik; color: @yazi; border: 1px solid @cizgi; border-radius: 8px; }
+
+button {
+  background: transparent; color: @yazi; border: 1px solid transparent; border-radius: 8px;
+  box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; padding: 4px 8px; transition: background 120ms;
+}
+button:hover { background: @kabarik; }
+button:active, button:checked { background: @cizgi; }
+button:disabled { color: alpha(@soluk, 0.45); background: transparent; }
+button:focus { border-color: @vurgu; outline: none; }
+button.birincil { background: @vurgu; color: @vurgu_yazi; font-weight: bold; padding: 4px 16px; }
+button.birincil:hover { background: shade(@vurgu, 1.08); }
+
+entry, textview, textview text, combobox button {
+  background: @yuzey; color: @yazi; caret-color: @vurgu;
+}
+entry { border: 1px solid @cizgi; border-radius: 9px; box-shadow: none; padding: 3px 10px; min-height: 26px; }
+entry:focus { border-color: @vurgu; }
+entry selection, textview text selection, label selection { background: @vurgu; color: @vurgu_yazi; }
+entry image { color: @soluk; }
+entry progress { border: none; border-bottom: 2px solid @vurgu; border-radius: 0; background: none; }
+
+/* Üst çubuk */
+headerbar { background: @yuzey; color: @yazi; border: none; border-bottom: 1px solid @cizgi; box-shadow: none; min-height: 42px; padding: 0 6px; }
+headerbar button { min-height: 28px; min-width: 22px; }
+headerbar entry { background: @zemin; }
+headerbar entry.sade { background: none; }
+button.ram { font-weight: bold; font-size: 9.5pt; border-radius: 14px; padding: 2px 12px; background: alpha(@iyi, 0.16); color: @iyi; }
+button.ram.orta { background: alpha(@orta, 0.16); color: @orta; }
+button.ram.kotu { background: alpha(@kotu, 0.18); color: @kotu; }
+
+/* Sekmeler */
+notebook > header { background: @yuzey; border: none; box-shadow: none; padding: 4px 6px 0 6px; }
+notebook > header.left { padding: 6px 4px; border-right: 1px solid @cizgi; }
+notebook > header > tabs { margin: 0; }
+notebook > header > tabs > tab {
+  background: transparent; color: @soluk; border: none; box-shadow: none; outline: none;
+  border-radius: 9px 9px 0 0; margin: 0 1px; padding: 4px 8px; min-height: 24px;
+}
+notebook > header.left > tabs > tab { border-radius: 8px; margin: 1px 0; }
+notebook > header > tabs > tab:hover { background: alpha(@kabarik, 0.6); }
+notebook > header > tabs > tab:checked { background: @zemin; color: @yazi; }
+notebook > header.left > tabs > tab:checked { background: @kabarik; }
+notebook > header > tabs > tab button { padding: 0; min-height: 18px; min-width: 18px; border-radius: 6px; color: @soluk; }
+.uyuyor { opacity: 0.45; }
+
+/* Açılır kutular ve menü */
+popover, popover.background { background: @yuzey; color: @yazi; border: 1px solid @cizgi; border-radius: 12px; box-shadow: 0 6px 24px alpha(black, 0.35); padding: 6px; }
+.anamenu button { padding: 5px 10px; }
+.kisayol { color: @soluk; font-size: 9pt; }
+treeview.view, .view { background: @yuzey; color: @yazi; }
+entry + treeview, window.popup treeview.view { padding: 5px 10px; }
+treeview.view:selected, .view:selected { background: @vurgu; color: @vurgu_yazi; }
+
+.durum { background: @kabarik; color: @yazi; border: 1px solid @cizgi; border-radius: 9px; margin: 10px; padding: 6px 12px; font-size: 9.5pt; }
+.altcubuk { background: @yuzey; border-top: 1px solid @cizgi; padding: 5px 8px; }
+
+/* Başlangıç ekranı */
+.baslangic { padding: 48px 24px 32px 24px; }
+.baslik { font-size: 26pt; font-weight: 300; }
+paned > separator { background: transparent; background-image: none; }
+.bolum { font-weight: bold; font-size: 10pt; color: @soluk; margin-top: 18px; }
+.soluk { color: @soluk; }
+.kart { background: @yuzey; border: 1px solid @cizgi; border-radius: 12px; padding: 10px 14px; }
+.kart:hover { background: @kabarik; border-color: @soluk; }
+.kart .ad { font-weight: bold; }
+.kart .ayrinti { color: @soluk; font-size: 9pt; }
+.harf { background: alpha(@vurgu, 0.18); color: @vurgu; border-radius: 8px; font-weight: bold; min-width: 30px; min-height: 30px; }
+.nokta { background: @iyi; border-radius: 5px; min-width: 9px; min-height: 9px; }
+.sayi { font-size: 19pt; font-weight: 300; }
+.kutu { background: @yuzey; border-radius: 12px; padding: 10px 16px; }
+.tus { background: @kabarik; border: 1px solid @cizgi; border-radius: 6px; padding: 1px 7px; font-size: 9pt; }
+
+/* API istemcisi ve notlar */
+.panel { background: @zemin; padding: 14px; }
+.yan { background: @yuzey; border-left: 1px solid @cizgi; padding: 10px; }
+textview { font-family: monospace; font-size: 10pt; padding: 8px; }
+.cerceve { border: 1px solid @cizgi; border-radius: 10px; background: @yuzey; }
+.iyi { color: @iyi; font-weight: bold; }
+.orta { color: @orta; font-weight: bold; }
+.kotu { color: @kotu; font-weight: bold; }
