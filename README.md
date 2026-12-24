@@ -34,8 +34,9 @@ Fark şuradan geliyor:
 - **Boş sekme sayfa açmaz.** Başlangıç ekranı ve API istemcisi Tüy'ün kendi arayüzüdür; Linux'ta hiç web süreci başlatmaz.
 - **Arka planda açılan bağlantı**, sekmesine tıklayana kadar yüklenmez.
 - **GPU yolu kapalıdır.** WebGL ve akıcı animasyon gerekiyorsa ayarlarda `gpu = evet` yap. Linux'ta denediğim basit sayfada toplamı 165 MB'tan 349 MB'a çıkardı.
+- **Geliştirici panelleri kapalıyken yer kaplamaz.** Ağ izleyici ve konsol yalnızca açıkken kayıt tutar (en fazla 1000 istek, 500 satır); kapatınca kayıtlar silinir.
 
-Sağ üstteki sayı toplam RAM'i gösterir. Tıklayınca dökümü açılır.
+Penceredeki MB sayısı toplam RAM'i gösterir (Windows ve macOS'te sağ altta, Linux'ta sağ üstte). Tıklayınca dökümü açılır.
 
 ## Kurulum
 
@@ -79,6 +80,8 @@ macOS'te `Ctrl` yerine `⌘` kullanılır; RAM dökümü `⌥⌘M`, geliştirici
 |---|---|
 | **API istemcisi**: istek gönder, yanıtı biçimlenmiş gör, cURL olarak kopyala | `Ctrl+E` |
 | **Ağ izleyici** (Windows ve macOS): sitenin yolladığı bütün istekler; süzme, başlıklar, süre çizgisi, başka siteye gidenler, engellenenler. İsteği cURL olarak kopyala ya da API istemcisinde aç | `Ctrl+Shift+E` ya da alttaki **Ağ** |
+| **Konsol** (Windows ve macOS): sayfanın yazdıkları, hatalar, yüklenemeyen dosyalar; altındaki satırda sayfada JavaScript çalıştırma, `await` dahil | `Ctrl+Shift+J`, `>konsol document.title` |
+| **Çerezler, localStorage, sessionStorage** (Windows ve macOS): gör, süz, değiştir, ekle, sil | `Ctrl+Shift+D`, `>cerez ad=değer`, `>yerel ad=değer` |
 | **cURL'den istek**: adres çubuğuna yapıştırılan `curl …` burada açılır, arama motoruna gitmez | yapıştır, `Enter` |
 | **Yerel sunucu açma**: çalışanlar başlangıç ekranında listelenir | `:3000` |
 | **Sunucuyu bekleme**: kapalıysa bekler, açılınca sayfayı kendisi yükler | kendiliğinden |
@@ -123,7 +126,7 @@ Sonuç panoya da kopyalanır.
 
 | Yetenek | Nasıl |
 |---|---|
-| Toplam RAM, süreçlere göre dökümü | sağ üstteki sayı, `Ctrl+M` |
+| Toplam RAM, süreçlere göre dökümü | penceredeki MB sayısı, `Ctrl+M` |
 | Diğer bütün sekmeleri hemen uyutma | `>uyut` |
 | Bu sekmenin uyutulmasını engelleme | `>uyanik` |
 | Sınırları değiştirme | `>ayarlar` |

@@ -4,6 +4,9 @@ Adres çubuğuna > ile başlayarak yaz (Ctrl+K).
 İŞ GÖRENLER
   >api            API istemcisi (Ctrl+E). cURL yapıştır, cURL kopyala
   >ag             Ağ izleyici (Ctrl+Shift+E): sitenin yolladığı istekler
+  >konsol         Sayfanın yazdıkları ve hataları (Ctrl+Shift+J)
+  >konsol 1+1     İfadeyi sayfada çalıştır
+  >depo           Çerezler, localStorage, sessionStorage (Ctrl+Shift+D)
   >not            Not defteri (Ctrl+J), kendiliğinden kaydedilir
   >izle ~/proje   Dosya değişince bu sekmeyi yenile
   >oku            Okuma görünümü
@@ -23,6 +26,8 @@ GELİŞTİRME
   >mobil          390 px genişlik ve iPhone kimliği
   >genislik 768   Sayfayı bu genişliğe al (0 = tam)
   >kaynak         Sayfa kaynağı (Ctrl+U)
+  >cerez ad=değer Bu siteye çerez koy (değer boşsa siler)
+  >yerel ad=değer localStorage'a yaz (değer boşsa siler)
   >temizle        Yalnızca bu sitenin çerez ve verisini sil
 
 ARAÇLAR (sonuç panoya da kopyalanır)

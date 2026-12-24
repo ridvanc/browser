@@ -9,6 +9,11 @@ on:
         description: Bitince Releases sayfasına koy (yalnızca main)
         type: boolean
         default: true
+      sistem:
+        description: Yalnızca birini denemek için (biri atlanırsa yayın yapılmaz)
+        type: choice
+        options: [ikisi, windows, macos]
+        default: ikisi
   push:
     tags: ["v*"]
 permissions:
@@ -22,6 +27,7 @@ env:
 
 jobs:
   windows:
+    if: inputs.sistem != 'macos'
     runs-on: windows-latest
     timeout-minutes: 25
     env:
@@ -62,6 +68,7 @@ jobs:
         with: { name: goruntu-windows, path: goruntu, retention-days: 7 }
 
   macos:
+    if: inputs.sistem != 'windows'
     runs-on: macos-latest
     timeout-minutes: 25
     steps:

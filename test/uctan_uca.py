@@ -25,6 +25,7 @@ SAYFALAR = {
     "/pencere": "<title>P</title><script>opener.document.title='acan bulundu';window.close()</script>",
     "/ag": "<title>Ag</title><script>(async()=>{for(const [y,a] of [['/api'],['/gonder',{method:'POST',body:'ad=1',headers:{'X-Deneme':'1'}}],['/olmayan'],['/yonlen']])"
            "await fetch(y,a);await new Promise(t=>{const s=document.createElement('script');s.src='http://127.0.0.1:{b}/x.js';s.onload=t;document.head.append(s)});document.title='Ag bitti'})()</script>",
+    "/konsol": "<title>Konsol</title><script>console.log('%s kez', 3, {a: 1});console.warn('dikkat');setTimeout(()=>{document.title='Konsol bitti';throw new Error('patladi')},200)</script><img src=/yok.png>",
     "/bag": "<title>Bag</title><a id=a href='/uzun' target=_blank>aç</a><script>a.focus()</script>",
 }
 istekler = []
@@ -120,6 +121,10 @@ def etkin():
 def ag(son):
     """Ağ izleyicide adresi `son` ile biten istekler, geliş sırasıyla."""
     return [s for s in (durum() or {}).get("ag") or [] if s["adres"].endswith(son)]
+
+
+def konsol(tur):
+    return [s["metin"] for s in (durum() or {}).get("konsol") or [] if s["tur"] == tur]
 
 
 def bekle(ad, kosul, sure=15):
@@ -236,6 +241,26 @@ try:
     tuy(">ag")
     bekle("ağ izleyici kapanınca kayıt tutmuyor", lambda: durum()["cekmece"] == "" and durum()["ag"] is None)
 
+    tuy(kok + "/konsol")
+    bekle("konsola yazan sayfa bitti", lambda: etkin()["baslik"] == "Konsol bitti")
+    tuy(">konsol")
+    bekle("konsol açılıyor", lambda: durum()["konsol"] is not None)
+    time.sleep(1)
+    print("       açılmadan önce yazılanlar:", json.dumps(durum()["konsol"], ensure_ascii=False)[:600])
+    tuy(">yenile")
+    bekle("konsol: yazılan değerler", lambda: konsol("log") == ["3 kez {a: 1}"] and konsol("warn") == ["dikkat"])
+    bekle("konsol: yakalanmamış hata", lambda: any("patladi" in m for m in konsol("error")))
+    bekle("konsol: yüklenemeyen dosya", lambda: any("yok.png" in s["metin"] + s["kaynak"] for s in durum()["konsol"] if s["tur"] == "error"))
+    bekle("konsol: satırın yeri", lambda: next(s for s in durum()["konsol"] if s["tur"] == "warn")["kaynak"].endswith("/konsol:1"))
+    for yazilan, tur, beklenen in [("6*7", "sonuc", "42"), ("await Promise.resolve('x')", "sonuc", '"x"'), ("let y = [5]", "sonuc", "undefined"), ("y", "sonuc", "[5]"),
+                                   ("yokki.a", "error", "ReferenceError"), ("a b", "error", "SyntaxError")]:
+        tuy(">konsol " + yazilan)
+        bekle("konsolda çalışıyor: " + yazilan, lambda: beklenen in konsol(tur)[-1] and konsol("giris")[-1] == yazilan, 6)
+    print("       konsol:", json.dumps(durum()["konsol"], ensure_ascii=False)[:1500])
+    resim("9-konsol")
+    tuy(">konsol")
+    bekle("konsol kapanınca kayıt tutmuyor", lambda: durum()["konsol"] is None)
+
     tuy(kok + "/dis")
     bekle("izin verilmeyen dış adres sayfayı bozmuyor", lambda: etkin()["baslik"] == "Dis")
 
@@ -262,6 +287,18 @@ try:
     bekle("çerez denemesi temiz başlıyor", lambda: etkin()["baslik"] == "temiz")
     tuy(">yenile")
     bekle("çerez ve depo kalıcı", lambda: etkin()["baslik"] == "a=12")
+    tuy(">depo")
+    bekle("depo: çerez ve localStorage listeleniyor", lambda: sorted(durum()["depo"]) == [["cerez", "a", "1"], ["yerel", "x", "2"]])
+    tuy(">cerez a=5")
+    tuy(">yerel y=yeni")
+    bekle("depo: çerez değişiyor, kayıt ekleniyor", lambda: sorted(durum()["depo"]) == [["cerez", "a", "5"], ["yerel", "x", "2"], ["yerel", "y", "yeni"]])
+    tuy(">yerel y=")
+    bekle("depo: kayıt siliniyor", lambda: ["yerel", "y", "yeni"] not in durum()["depo"])
+    resim("10-depo")
+    tuy(">yenile")
+    bekle("depo: değişen çerez siteye gidiyor", lambda: etkin()["baslik"] == "a=52")
+    tuy(">depo")
+    bekle("depo kapanıyor", lambda: durum()["cekmece"] == "" and durum()["depo"] == [])
     tuy(">temizle")
     bekle("site verisi siliniyor", lambda: etkin()["baslik"] == "temiz")
     if SISTEM != "Linux":  # Linux'taki deneme arayüzü çerezleri wry ile siler, o da Domain= olanları bulamaz
@@ -269,6 +306,13 @@ try:
         bekle("alan adı çerezi yokken", lambda: etkin()["baslik"] == "temiz")
         tuy(">yenile")
         bekle("alan adı çerezi gönderiliyor", lambda: etkin()["baslik"] == "oturum=1")
+        tuy(">cerez oturum=7")
+        time.sleep(1.5)
+        tuy(">konsol document.cookie")
+        bekle("değeri değişen çerez HttpOnly kalıyor", lambda: konsol("sonuc") == ['""'])
+        tuy(">konsol")
+        tuy(">yenile")
+        bekle("alan adı çerezinin değeri değişiyor", lambda: etkin()["baslik"] == "oturum=7")
         tuy(">temizle")
         bekle("alan adı çerezi de siliniyor", lambda: etkin()["baslik"] == "temiz")
         tuy(">kapat")

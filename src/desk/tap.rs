@@ -1,5 +1,5 @@
-//! Bir sayfanın ağ olaylarını motorun kendisinden dinler. Kapalıyken motor bu olayları hiç üretmez.
-//! Sayfaya betik eklenmez: sayfa izlendiğini göremez, kayıtları da değiştiremez.
+//! Bir sayfanın ağ ve konsol olaylarını motorun kendisinden dinler. Kapalıyken motor bu olayları hiç üretmez.
+//! Ağ için sayfaya betik eklenmez: sayfa izlendiğini göremez, kayıtları da değiştiremez.
 
 use super::Event;
 use super::net::Seen;
@@ -11,11 +11,17 @@ use wry::WebView;
 pub struct Tap {
     id: u64,
     proxy: EventLoopProxy<Event>,
-    on: Rc<Cell<bool>>,
-    /// Dinleyiciler bir kez kurulur, sonra `on` ile açılıp kapanır
-    ready: bool,
+    net: Rc<Cell<bool>>,
+    console: Rc<Cell<bool>>,
+    /// Dinleyiciler bir kez kurulur, sonra yukarıdakilerle açılıp kapanır
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    net_ready: bool,
+    #[cfg(windows)]
+    console_ready: bool,
     #[cfg(target_os = "macos")]
     delegate: Option<objc2::rc::Retained<mac::Listener>>,
+    #[cfg(target_os = "linux")]
+    script: Option<webkit2gtk::UserScript>,
 }
 
 impl Tap {
@@ -23,16 +29,21 @@ impl Tap {
         Tap {
             id,
             proxy: proxy.clone(),
-            on: Rc::new(Cell::new(false)),
-            ready: false,
+            net: Rc::new(Cell::new(false)),
+            console: Rc::new(Cell::new(false)),
+            net_ready: false,
+            #[cfg(windows)]
+            console_ready: false,
             #[cfg(target_os = "macos")]
             delegate: None,
+            #[cfg(target_os = "linux")]
+            script: None,
         }
     }
 
-    /// Olayları, yalnızca izleyici açıkken iletir.
+    /// Ağ olaylarını, yalnızca izleyici açıkken iletir.
     pub fn sender(&self) -> Rc<dyn Fn(Seen)> {
-        let (id, proxy, on) = (self.id, self.proxy.clone(), self.on.clone());
+        let (id, proxy, on) = (self.id, self.proxy.clone(), self.net.clone());
         Rc::new(move |seen| {
             if on.get() {
                 let _ = proxy.send_event(Event::Net(id, seen));
@@ -40,29 +51,68 @@ impl Tap {
         })
     }
 
-    pub fn set(&mut self, view: &WebView, on: bool) {
-        if self.on.replace(on) == on {
+    pub fn set_net(&mut self, view: &WebView, on: bool) {
+        if self.net.replace(on) == on {
             return;
         }
-        if !self.ready {
-            self.ready = true;
-            let send = self.sender();
-            #[cfg(target_os = "linux")]
-            linux::listen(view, &send);
-            #[cfg(windows)]
-            if let Err(error) = win::listen(view, &send) {
-                let _ = self.proxy.send_event(Event::Note(format!("Ağ izleyici başlatılamadı: {error}"), 8));
-            }
-            #[cfg(target_os = "macos")]
-            {
-                self.delegate = Some(mac::Listener::new(send));
-            }
+        #[cfg(target_os = "linux")]
+        if !std::mem::replace(&mut self.net_ready, true) {
+            linux::listen(view, &self.sender());
         }
         #[cfg(windows)]
-        win::enable(view, on);
+        {
+            if !std::mem::replace(&mut self.net_ready, true) {
+                let send = self.sender();
+                let done = win::listen(view, &win::NET, move |name, event| chrome(name, event).into_iter().for_each(|seen| send(seen)));
+                self.complain(done);
+            }
+            win::enable(view, "Network", on);
+        }
         #[cfg(target_os = "macos")]
-        if !mac::attach(view, self.delegate.as_deref().filter(|_| on)) && on {
-            let _ = self.proxy.send_event(Event::Note("Bu macOS sürümünde yalnızca sayfanın kendi kaydı gösterilebiliyor".to_string(), 8));
+        {
+            let send = self.sender();
+            let listener = self.delegate.get_or_insert_with(|| mac::Listener::new(send));
+            if !mac::attach(view, Some(&**listener).filter(|_| on)) && on {
+                let _ = self.proxy.send_event(Event::Note("Bu macOS sürümünde yalnızca sayfanın kendi kaydı gösterilebiliyor".to_string(), 8));
+            }
+        }
+    }
+
+    /// Windows dışında satırları sayfaya eklenen betik `konsol:` iletisiyle yollar.
+    pub fn set_console(&mut self, view: &WebView, on: bool) {
+        if self.console.replace(on) == on {
+            return;
+        }
+        #[cfg(windows)]
+        {
+            if !std::mem::replace(&mut self.console_ready, true) {
+                let (id, proxy, live) = (self.id, self.proxy.clone(), self.console.clone());
+                let done = win::listen(view, &win::CONSOLE, move |name, event| {
+                    if let Some(said) = super::console::chrome(name, event).filter(|_| live.get()) {
+                        let _ = proxy.send_event(Event::Said(id, said));
+                    }
+                });
+                self.complain(done);
+            }
+            win::enable(view, "Runtime", on);
+            win::enable(view, "Log", on);
+        }
+        #[cfg(not(windows))]
+        {
+            let source = super::console::listener();
+            #[cfg(target_os = "linux")]
+            linux::inject(view, &mut self.script, &source, on);
+            #[cfg(target_os = "macos")]
+            mac::inject(view, &source, on);
+            // Açık sayfa yenilenmeden de dinlensin ya da dinlenmesin
+            let _ = view.evaluate_script(if on { &source } else { super::console::REMOVE });
+        }
+    }
+
+    #[cfg(windows)]
+    fn complain(&self, done: windows::core::Result<()>) {
+        if let Err(error) = done {
+            let _ = self.proxy.send_event(Event::Note(format!("İzleyici başlatılamadı: {error}"), 8));
         }
     }
 }
@@ -80,7 +130,10 @@ fn time() -> f64 {
 mod linux {
     use super::*;
     use gtk::glib::prelude::ObjectExt;
-    use webkit2gtk::{URIRequest, URIRequestExt, URIResponse, URIResponseExt, WebResourceExt, WebViewExt};
+    use webkit2gtk::{
+        URIRequest, URIRequestExt, URIResponse, URIResponseExt, UserContentInjectedFrames, UserContentManagerExt, UserScript, UserScriptInjectionTime,
+        WebResourceExt, WebViewExt,
+    };
     use wry::WebViewExtUnix;
 
     /// Tür adı yazılmasın diye makro: soup kitaplığı doğrudan bağımlılık değildir.
@@ -92,6 +145,18 @@ mod linux {
             }
             out
         }};
+    }
+
+    pub fn inject(view: &WebView, kept: &mut Option<UserScript>, source: &str, on: bool) {
+        let Some(manager) = view.webview().user_content_manager() else { return };
+        if let Some(script) = kept.take() {
+            manager.remove_script(&script);
+        }
+        if on {
+            let script = UserScript::new(source, UserContentInjectedFrames::AllFrames, UserScriptInjectionTime::Start, &[], &[]);
+            manager.add_script(&script);
+            *kept = Some(script);
+        }
     }
 
     pub fn listen(view: &WebView, send: &Rc<dyn Fn(Seen)>) {
@@ -151,23 +216,27 @@ mod win {
     use windows::core::{HSTRING, PWSTR};
     use wry::WebViewExtWindows;
 
-    pub fn enable(view: &WebView, on: bool) {
+    pub const NET: [&str; 4] = ["Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFinished", "Network.loadingFailed"];
+    pub const CONSOLE: [&str; 4] = ["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Runtime.executionContextsCleared", "Log.entryAdded"];
+
+    pub fn enable(view: &WebView, domain: &str, on: bool) {
         // Yanıt gövdelerini tarayıcı sürecinde biriktirmesin
         let limits = r#"{"maxTotalBufferSize":65536,"maxResourceBufferSize":65536,"maxPostDataSize":65536}"#;
-        let (method, arguments) = if on { ("Network.enable", limits) } else { ("Network.disable", "{}") };
-        page::win::call(view, method, arguments, |_| {});
+        let arguments = if on && domain == "Network" { limits } else { "{}" };
+        page::win::call(view, &format!("{domain}.{}", if on { "enable" } else { "disable" }), arguments, |_| {});
     }
 
-    pub fn listen(view: &WebView, send: &Rc<dyn Fn(Seen)>) -> windows::core::Result<()> {
-        for name in ["requestWillBeSent", "responseReceived", "loadingFinished", "loadingFailed"] {
-            let receiver = unsafe { view.webview().GetDevToolsProtocolEventReceiver(&HSTRING::from(format!("Network.{name}")))? };
-            let send = send.clone();
+    pub fn listen(view: &WebView, names: &'static [&'static str], hear: impl Fn(&str, &Value) + 'static) -> windows::core::Result<()> {
+        let hear = Rc::new(hear);
+        for name in names {
+            let receiver = unsafe { view.webview().GetDevToolsProtocolEventReceiver(&HSTRING::from(*name))? };
+            let hear = hear.clone();
             let handler = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut text = PWSTR::null();
                 unsafe { args.ParameterObjectAsJson(&mut text)? };
                 if let Ok(event) = serde_json::from_str::<Value>(&take_pwstr(text)) {
-                    super::chrome(name, &event).into_iter().for_each(|seen| send(seen));
+                    hear(name, &event);
                 }
                 Ok(())
             }));
@@ -196,7 +265,7 @@ fn chrome(name: &str, event: &serde_json::Value) -> Vec<Seen> {
     let time = event["timestamp"].as_f64().unwrap_or(0.0) * 1000.0;
     let bytes = event["encodedDataLength"].as_f64().map(|n| n as u64);
     match name {
-        "requestWillBeSent" => {
+        "Network.requestWillBeSent" => {
             let mut out = Vec::new();
             let before = &event["redirectResponse"];
             if before.is_object() {
@@ -215,7 +284,7 @@ fn chrome(name: &str, event: &serde_json::Value) -> Vec<Seen> {
             });
             out
         }
-        "responseReceived" => {
+        "Network.responseReceived" => {
             let response = &event["response"];
             vec![Seen::Answered {
                 key,
@@ -226,8 +295,8 @@ fn chrome(name: &str, event: &serde_json::Value) -> Vec<Seen> {
                 bytes: None,
             }]
         }
-        "loadingFinished" => vec![Seen::Done { key, bytes, time }],
-        "loadingFailed" => {
+        "Network.loadingFinished" => vec![Seen::Done { key, bytes, time }],
+        "Network.loadingFailed" => {
             let reason = if event["canceled"].as_bool() == Some(true) { "durduruldu".to_string() } else { text(&event["errorText"]) };
             vec![Seen::Failed { key, reason, time }]
         }
@@ -244,7 +313,7 @@ mod mac {
     use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
     use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
     use objc2_foundation::{NSDictionary, NSError, NSHTTPURLResponse, NSString, NSURLRequest, NSURLResponse};
-    use objc2_web_kit::WKWebView;
+    use objc2_web_kit::{WKUserScript, WKUserScriptInjectionTime, WKWebView};
     use wry::WebViewExtMacOS;
 
     /// Safari'nin eklentileri için kullandığı temsilci. Genel arayüzde yoktur; bu yüzden varlığı sorulur.
@@ -255,6 +324,24 @@ mod mac {
         }
         let _: () = unsafe { msg_send![&view, _setResourceLoadDelegate: listener] };
         true
+    }
+
+    /// Betiği bundan sonra açılacak sayfalara ekler. Tek tek çıkarma yoktur: hepsi silinip ötekiler geri konur.
+    pub fn inject(view: &WebView, source: &str, on: bool) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let (manager, source) = (view.manager(), NSString::from_str(source));
+        unsafe {
+            let all = manager.userScripts().to_vec();
+            manager.removeAllUserScripts();
+            for script in all.iter().filter(|script| !script.source().isEqualToString(&source)) {
+                manager.addUserScript(script);
+            }
+            if on {
+                let start = WKUserScriptInjectionTime::AtDocumentStart;
+                let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &source, start, false);
+                manager.addUserScript(&script);
+            }
+        }
     }
 
     fn key(load: &NSObject) -> String {
@@ -367,14 +454,14 @@ mod tests {
         let first = json!({ "requestId": "7", "timestamp": 1.5, "type": "Fetch",
             "request": { "url": "https://a.com/x", "method": "POST", "headers": { "A": "1", "B": "2\n3" }, "postData": "k=v" },
             "redirectResponse": { "status": 307, "headers": {} } });
-        let seen = chrome("requestWillBeSent", &first);
+        let seen = chrome("Network.requestWillBeSent", &first);
         assert!(matches!(&seen[0], Seen::Redirected { key, status: 307, .. } if key == "7"));
         assert!(matches!(&seen[1], Seen::Sent { method, headers, body, time, .. }
             if method == "POST" && headers == "A: 1\nB: 2\nB: 3\n" && body == "k=v" && *time == 1500.0));
         let answer = json!({ "requestId": "7", "response": { "status": 200, "mimeType": "text/css", "headers": {}, "fromDiskCache": true } });
-        assert!(matches!(&chrome("responseReceived", &answer)[0], Seen::Answered { status: 200, cached: true, .. }));
-        assert!(matches!(&chrome("loadingFinished", &json!({ "requestId": "7", "timestamp": 2, "encodedDataLength": 9.0 }))[0], Seen::Done { bytes: Some(9), .. }));
-        assert!(matches!(&chrome("loadingFailed", &json!({ "canceled": true }))[0], Seen::Failed { reason, .. } if reason == "durduruldu"));
+        assert!(matches!(&chrome("Network.responseReceived", &answer)[0], Seen::Answered { status: 200, cached: true, .. }));
+        assert!(matches!(&chrome("Network.loadingFinished", &json!({ "requestId": "7", "timestamp": 2, "encodedDataLength": 9.0 }))[0], Seen::Done { bytes: Some(9), .. }));
+        assert!(matches!(&chrome("Network.loadingFailed", &json!({ "canceled": true }))[0], Seen::Failed { reason, .. } if reason == "durduruldu"));
         assert!(chrome("baska", &json!({})).is_empty());
     }
 }

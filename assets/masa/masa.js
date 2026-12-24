@@ -14,7 +14,8 @@ const SIMGELER = {
   ag: "M2 8.5h2.5L6.5 3.5l3 9L11.5 8.5H14", api: "M6 3C4.5 3 4.5 4 4.5 5.5S4 8 2.5 8C4 8 4.5 9 4.5 10.5S4.5 13 6 13M10 3c1.5 0 1.5 1 1.5 2.5S12 8 13.5 8C12 8 11.5 9 11.5 10.5S11.5 13 10 13",
   not: "M4 2.5h5.5L12.5 5.5v8H4ZM6 8h4.5M6 10.5h3", bellek: "M4.5 4.5h7v7h-7ZM6.5 2v2.5M9.5 2v2.5M6.5 11.5V14M9.5 11.5V14M2 6.5h2.5M2 9.5h2.5M11.5 6.5H14M11.5 9.5H14",
   komut: "m3 4 4 4-4 4M8.5 12.5H13", kalkan: "M8 2l5 1.800v3.700c0 3-2 5.200-5 6.5-3-1.300-5-3.5-5-6.5V3.800Z", telefon: "M5 2h6v12H5ZM7.300 12h1.400", betik: "m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5l3.5 3.5-3.5 3.5",
-  cop: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5", ara: "M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM10.5 10.5 13.5 13.5", saat: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5v3l2 1.5", sekme: "M2.5 4h4l1 2h6v7h-11Z",
+  cop: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5", isaret: "m6 3.5 4.5 4.5L6 12.5", konsol: "M2.5 3.5h11v9h-11ZM5 6.5 6.5 8 5 9.5M8 10h3", depo: "M3 4.5C3 3.4 5.2 2.5 8 2.5s5 .9 5 2-2.2 2-5 2-5-.9-5-2ZM3 4.5v7c0 1.1 2.2 2 5 2s5-.9 5-2v-7M3 8c0 1.1 2.2 2 5 2s5-.9 5-2",
+  ara: "M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM10.5 10.5 13.5 13.5", saat: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5v3l2 1.5", sekme: "M2.5 4h4l1 2h6v7h-11Z",
 };
 function simge(ad) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -140,8 +141,8 @@ function panelAc(ad) {
 }
 // Burada adı geçmeyen komut "Diğer"e düşer
 const GRUPLAR = {
-  "Sayfa": ["bul", "oku", "gece", "ekran", "yazdir", "kaynak", "temizle"],
-  "Geliştirme": ["ag", "api", "not", "mobil", "genislik ", "izle ", "js", "resim"],
+  "Sayfa": ["bul", "oku", "gece", "ekran", "yazdir", "kaynak", "temizle", "cerez ", "yerel "],
+  "Geliştirme": ["ag", "konsol", "depo", "api", "not", "mobil", "genislik ", "izle ", "js", "resim"],
   "Bellek ve engelleme": ["ram", "uyut", "uyanik", "engelleyici", "engelle"],
   "Pencere": ["yeni", "gizli", "yan"],
   "Dönüştürücüler": ["b64 ", "b64coz ", "url ", "urlcoz ", "jwt ", "epoch ", "hex "],
@@ -186,7 +187,7 @@ $("panel-not").addEventListener("input", () => {
 $("panel-not").addEventListener("blur", notKaydet);
 
 // --- Alt çubuk: sık kullanılanlar ve bu sekmenin ayarları ---
-const SOL = [["ag", "ag", "Ağ", "Ağ izleyici", "Ctrl+Shift+E"], ["api", "api", "API", "API istemcisi", "Ctrl+E"], ["not", "not", "Not", "Not defteri", "Ctrl+J"], ["komut", "komut", "Komut", "Komutlar", "Ctrl+K"]];
+const SOL = [["ag", "ag", "Ağ", "Ağ izleyici", "Ctrl+Shift+E"], ["konsol", "konsol", "Konsol", "Konsol", "Ctrl+Shift+J"], ["depo", "depo", "Depo", "Çerezler ve sayfa depoları", "Ctrl+Shift+D"], ["api", "api", "API", "API istemcisi", "Ctrl+E"], ["not", "not", "Not", "Not defteri", "Ctrl+J"], ["komut", "komut", "Komut", "Komutlar", "Ctrl+K"]];
 const GENISLIKLER = [[0, "Tam"], [390, "390"], [768, "768"], [1024, "1024"]];
 const GECISLER = [["mobil", "telefon", "Telefon"], ["js", "betik", "JavaScript"], ["engelleyici", "kalkan", "Engelleyici"]];
 for (const [ad, sekil, yazi, baslik, kisayol] of SOL) {
@@ -237,13 +238,25 @@ function cekmeceCiz() {
 }
 function cekmeceAc(ad) {
   cekmece = ad;
-  $("bolum-ag").hidden = ad !== "ag";
+  for (const bolum of ["ag", "konsol", "depo"]) $("bolum-" + bolum).hidden = ad !== bolum;
   cekmeceCiz();
   yolla("cekmece", ad);
-  if (!ad) agSil();
+  if (!ad) {
+    agSil();
+    konsolListe.clear();
+    $("konsol-satirlar").replaceChildren();
+    depoSil();
+  }
   cubukSec();
   olc();
+  if (ad === "konsol") $("konsol-yaz").focus();
 }
+for (const el of document.querySelectorAll("[data-tut]"))
+  el.addEventListener("click", () => {
+    const acik = el.classList.toggle("secili");
+    for (const oteki of document.querySelectorAll("[data-tut]")) oteki.classList.toggle("secili", acik);
+    yolla("kayit-tut", acik);
+  });
 for (const el of document.querySelectorAll("[data-kapat]")) el.addEventListener("click", () => cekmeceAc(""));
 $("tutamak").addEventListener("pointerdown", (event) => {
   $("tutamak").setPointerCapture(event.pointerId);
@@ -362,7 +375,6 @@ for (const [tur, yazi] of TURLER) {
 }
 $("ag-suz").addEventListener("input", agSuz);
 $("ag-ucuncu").addEventListener("click", () => ($("ag-ucuncu").classList.toggle("secili"), agSuz()));
-$("ag-tut").addEventListener("click", () => yolla("ag-tut", $("ag-tut").classList.toggle("secili")));
 $("ag-temizle").addEventListener("click", () => yolla("ag-yap", "temizle", 0));
 $("ag-satirlar").addEventListener("mousedown", (event) => {
   const satir = event.target.closest("[data-n]");
@@ -375,6 +387,158 @@ $("ag-satirlar").addEventListener("keydown", (event) => {
   const gorunen = [...agListe.values()].filter((k) => !k.el.hidden).map((k) => k.veri.n);
   const yer = gorunen.indexOf(agSecili);
   agSec(gorunen[Math.max(0, Math.min(gorunen.length - 1, yer + adim))] || 0);
+});
+
+// --- Konsol ---
+const DUZEYLER = [["", "Hepsi"], ["error", "Hata"], ["warn", "Uyarı"], ["log", "Bilgi"], ["debug", "Ayrıntı"]];
+const konsolListe = new Map(); // sıra no → { veri, el }
+const yazilanlar = [];
+let konsolTur = "";
+let yazilanYeri = 0;
+function konsolUyar(v) {
+  const kendi = v.tur === "giris" || v.tur === "sonuc";
+  if (konsolTur && !kendi && konsolTur !== (v.tur === "info" ? "log" : v.tur)) return false;
+  return `${v.metin} ${v.kaynak}`.toLowerCase().includes($("konsol-suz").value.trim().toLowerCase());
+}
+function konsolSatiri(v) {
+  // "http://site/js/app.js?v=3:12" → "app.js:12"; dosya adı yoksa "/:12"
+  const [, yer, no] = v.kaynak.match(/^([^?#]*).*?(:\d+)$/) || [, v.kaynak, ""];
+  const kaynak = kur("small", "", (yer.split("/").pop() || "/") + no);
+  kaynak.title = v.kaynak;
+  const el = kur("div", "yazi " + v.tur, kur("pre", "", v.metin), ...(v.adet > 1 ? [kur("b", "", String(v.adet))] : []), ...(v.kaynak ? [kaynak] : []));
+  el.hidden = !konsolUyar(v);
+  return el;
+}
+function konsolSuz() {
+  for (const { veri, el } of konsolListe.values()) el.hidden = !konsolUyar(veri);
+}
+for (const [tur, yazi] of DUZEYLER) {
+  const el = kur("button", tur ? "" : "secili", yazi);
+  el.addEventListener("click", () => {
+    konsolTur = tur;
+    for (const biri of $("konsol-turler").children) biri.classList.toggle("secili", biri === el);
+    konsolSuz();
+  });
+  $("konsol-turler").append(el);
+}
+$("konsol-suz").addEventListener("input", konsolSuz);
+$("konsol-temizle").addEventListener("click", () => yolla("konsol-temizle"));
+const ifade = $("konsol-yaz");
+const ifadeBoyu = () => {
+  ifade.style.height = "auto";
+  ifade.style.height = Math.min(120, ifade.scrollHeight) + "px";
+};
+ifade.addEventListener("input", ifadeBoyu);
+ifade.addEventListener("keydown", (event) => {
+  const gez = (yer) => {
+    event.preventDefault();
+    yazilanYeri = Math.max(0, Math.min(yazilanlar.length, yer));
+    ifade.value = yazilanlar[yazilanYeri] || "";
+    ifadeBoyu();
+  };
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    if (!ifade.value.trim()) return;
+    if (yazilanlar.at(-1) !== ifade.value) yazilanlar.push(ifade.value);
+    yazilanYeri = yazilanlar.length;
+    yolla("konsol-calistir", ifade.value);
+    ifade.value = "";
+    ifadeBoyu();
+  } else if (event.key === "ArrowUp" && !ifade.value.slice(0, ifade.selectionStart).includes("\n")) gez(yazilanYeri - 1);
+  else if (event.key === "ArrowDown" && !ifade.value.slice(ifade.selectionEnd).includes("\n")) gez(yazilanYeri + 1);
+});
+
+// --- Çerezler ve sayfa depoları ---
+const DEPOLAR = [["cerez", "Çerezler"], ["yerel", "localStorage"], ["oturum", "sessionStorage"]];
+let depoTur = "cerez";
+let depo = null;
+let depoSecili = null; // düzenlenen satır; yeni eklenirken {}
+const depoSatirlari = () => (!depo ? [] : depoTur === "cerez" ? depo.cerez : (depo[depoTur] || []).map(([ad, deger, kesik]) => ({ ad, deger, kesik })));
+const ayniKayit = (a, b) => a && b && a.ad === b.ad && a.alan === b.alan && a.yol === b.yol;
+function depoSil() {
+  depo = depoSecili = null;
+  $("depo-form").hidden = true;
+  $("depo-satirlar").replaceChildren();
+}
+function cerezBitisi(v) {
+  if (v.biter == null) return "Oturum";
+  const gun = (v.biter * 1000 - Date.now()) / 864e5;
+  return gun < 0 ? "Süresi doldu" : gun < 1 ? "Bugün" : gun < 60 ? `${Math.round(gun)} gün` : gun < 730 ? `${Math.round(gun / 30)} ay` : `${Math.round(gun / 365)} yıl`;
+}
+function depoCiz() {
+  const cerez = depoTur === "cerez";
+  $("bolum-depo").querySelector(".ag-liste").classList.toggle("cerez", cerez);
+  for (const el of $("depo-turler").children) {
+    const liste = depo?.[el.dataset.tur];
+    el.classList.toggle("secili", el.dataset.tur === depoTur);
+    el.textContent = DEPOLAR.find(([tur]) => tur === el.dataset.tur)[1] + (liste?.length ? ` ${liste.length}` : "");
+  }
+  $("depo-bas").replaceChildren(...(cerez ? ["Ad", "Değer", "Alan adı", "Biter", "Özellik"] : ["Ad", "Değer", "Boyut"]).map((ad) => kur("span", "", ad)));
+  const aranan = $("depo-suz").value.trim().toLowerCase();
+  const satirlar = depoSatirlari().filter((v) => `${v.ad}=${v.deger}`.toLowerCase().includes(aranan));
+  const kutu = $("depo-satirlar");
+  const yer = kutu.scrollTop;
+  kutu.replaceChildren(
+    ...satirlar.map((v) => {
+      const ek = cerez ? [v.alan, cerezBitisi(v), [v.http && "HttpOnly", v.guvenli && "Secure", v.site].filter(Boolean).join(" ")] : [boyut(v.deger.length)];
+      const el = kur("div", "ag-satir" + (ayniKayit(v, depoSecili) ? " secili" : ""), kur("span", "", v.ad), kur("span", "", v.deger.slice(0, 300)), ...ek.map((yazi) => kur("span", "", yazi)));
+      el.dataset.n = v.ad;
+      el.addEventListener("mousedown", (event) => event.button === 0 && depoAc(ayniKayit(v, depoSecili) ? null : v));
+      return el;
+    }),
+  );
+  kutu.scrollTop = yer;
+  if (!satirlar.length) {
+    const neden = !depo ? "Okunuyor…" : depo[depoTur] === null ? "Bu sayfanın deposu okunamıyor." : aranan ? "Eşleşen kayıt yok." : "Bu sitenin burada kaydı yok.";
+    kutu.append(kur("div", "ag-bosluk", neden));
+  }
+}
+function depoAc(v) {
+  depoSecili = v;
+  $("depo-form").hidden = !v;
+  if (v) {
+    const yeni = v.ad === undefined;
+    $("depo-ad").value = v.ad ?? "";
+    $("depo-ad").readOnly = !yeni;
+    $("depo-deger").value = v.deger ?? "";
+    $("depo-deger").readOnly = $("depo-kaydet").disabled = !!v.kesik;
+    $("depo-sil").hidden = yeni;
+    let duzenli = "";
+    try {
+      const deger = JSON.parse(v.deger);
+      if (typeof deger === "object" && deger) duzenli = JSON.stringify(deger, null, 2);
+    } catch {}
+    $("depo-json").hidden = !duzenli || duzenli === v.deger;
+    $("depo-json").onclick = () => ($("depo-deger").value = duzenli);
+    const bilgi = v.kesik ? "Değer çok uzun: yalnızca başı gösteriliyor, buradan değiştirilemez" : "";
+    const cerez = depoTur === "cerez" && !yeni ? `Alan adı: ${v.alan}\nYol: ${v.yol}\nBiter: ${v.biter == null ? "Oturum kapanınca" : new Date(v.biter * 1000).toLocaleString("tr")}` : "";
+    $("depo-bilgi").replaceChildren(...ciftler([bilgi, cerez].filter(Boolean).join("\n")).childNodes);
+    (yeni ? $("depo-ad") : $("depo-deger")).focus();
+  }
+  depoCiz();
+}
+for (const [tur] of DEPOLAR) {
+  const el = kur("button");
+  el.dataset.tur = tur;
+  el.addEventListener("click", () => ((depoTur = tur), depoAc(null)));
+  $("depo-turler").append(el);
+}
+depoCiz();
+$("depo-suz").addEventListener("input", depoCiz);
+$("depo-ekle").addEventListener("click", () => depoAc({}));
+$("depo-bosalt").addEventListener("click", () => (depoAc(null), yolla("komut", "temizle")));
+$("depo-oku").addEventListener("click", () => yolla("depo-oku"));
+$("depo-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const ad = $("depo-ad").value.trim();
+  if (!ad) return $("depo-ad").focus();
+  yolla("depo-yaz", depoTur, ad, $("depo-deger").value, depoSecili?.alan || "", depoSecili?.yol || "");
+  if (depoSecili?.ad === undefined) depoSecili = { ad };
+});
+$("depo-form").addEventListener("keydown", (event) => event.key === "Enter" && (event.ctrlKey || event.metaKey) && $("depo-form").requestSubmit());
+$("depo-sil").addEventListener("click", () => {
+  yolla("depo-sil", depoTur, depoSecili.ad, depoSecili.alan || "", depoSecili.yol || "");
+  depoAc(null);
 });
 
 // --- Sayfada bul ---
@@ -426,6 +590,7 @@ $("istek-adresi").addEventListener("paste", (event) => {
 addEventListener("keydown", (event) => {
   if (event.key === "Escape" && event.target !== adres && event.target !== bul) {
     if (cekmece === "ag" && agSecili) agSec(0);
+    else if (cekmece === "depo" && depoSecili) depoAc(null);
     else if (panel) panelAc("");
     else if (cekmece) cekmeceAc("");
   }
@@ -621,6 +786,38 @@ window.tuy = {
     cekmeceAc(kapat ? "" : ad);
     if (!kapat && durum.tur !== "sayfa") this.bildir(["Bir site açınca burada görünecek", 5]);
     if (kapat) yolla("sayfaya");
+  },
+  cekmeceAc(ad) {
+    if (cekmece !== ad) cekmeceAc(ad);
+  },
+  konsol({ bastan, satirlar }) {
+    if (cekmece !== "konsol") return;
+    const kutu = $("konsol-satirlar");
+    const sonda = kutu.scrollTop + kutu.clientHeight > kutu.scrollHeight - 30;
+    if (bastan) {
+      konsolListe.clear();
+      kutu.replaceChildren();
+    }
+    for (const veri of satirlar) {
+      const el = konsolSatiri(veri);
+      const eski = konsolListe.get(veri.n)?.el;
+      eski ? eski.replaceWith(el) : kutu.append(el);
+      konsolListe.set(veri.n, { veri, el });
+    }
+    if (sonda) kutu.scrollTop = kutu.scrollHeight;
+  },
+  depo(yeni) {
+    if (cekmece !== "depo") return;
+    if (depo && depo.adres !== yeni.adres) depoSecili = null;
+    depo = yeni;
+    // Yazılmakta olan değer, okuma bitti diye silinmesin
+    const guncel = depoSecili && depoSatirlari().find((v) => (depoSecili.alan === undefined ? v.ad === depoSecili.ad : ayniKayit(v, depoSecili)));
+    if (guncel && document.activeElement !== $("depo-deger")) depoAc(guncel);
+    else {
+      if (guncel) depoSecili = guncel;
+      if (!depoSecili) $("depo-form").hidden = true;
+      depoCiz();
+    }
   },
   ag({ bastan, satirlar }) {
     if (cekmece !== "ag") return;

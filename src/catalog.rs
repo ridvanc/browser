@@ -10,6 +10,8 @@ pub const LIST: &[(&str, &str, &str)] = &[
     ("api", "API istemcisi", "Ctrl+E"),
     ("not", "Not defteri", "Ctrl+J"),
     ("ag", "Ağ izleyici", "Ctrl+Shift+E"),
+    ("konsol", "Konsol", "Ctrl+Shift+J"),
+    ("depo", "Çerezler ve sayfa depoları", "Ctrl+Shift+D"),
     ("oku", "Okuma görünümü", ""),
     ("gece", "Sayfayı koyulaştır", ""),
     ("ekran", "Tam sayfa ekran görüntüsü", ""),
@@ -17,6 +19,8 @@ pub const LIST: &[(&str, &str, &str)] = &[
     ("genislik ", "Sayfa genişliğini ayarla (px)", "Ctrl+Shift+M"),
     ("izle ", "Klasör değişince sayfayı yenile", ""),
     ("kaynak", "Sayfa kaynağı", "Ctrl+U"),
+    ("cerez ", "Bu siteye çerez koy: ad=değer (değer boşsa siler)", ""),
+    ("yerel ", "localStorage'a yaz: ad=değer (değer boşsa siler)", ""),
     ("temizle", "Bu sitenin çerez ve verisini sil", ""),
     ("ram", "RAM dökümü", "Ctrl+M"),
     ("uyut", "Diğer sekmeleri uyut", ""),
@@ -41,7 +45,7 @@ pub const LIST: &[(&str, &str, &str)] = &[
 
 /// Linux arayüzünde (GTK) henüz olmayan komutlar.
 #[cfg(any(gtk, test))]
-pub const NOT_ON_GTK: &[&str] = &["ag"];
+pub const NOT_ON_GTK: &[&str] = &["ag", "konsol", "depo", "cerez", "yerel"];
 
 /// Yardım metninden verilen komutların satırlarını çıkarır.
 pub fn without(help: &str, commands: &[&str]) -> String {
@@ -86,7 +90,7 @@ mod tests {
     fn missing_commands_leave_the_help() {
         let help = without("A\n  >ag    Ağ\n  >agac  Ağaç", &["ag"]);
         assert_eq!(help, "A\n  >agac  Ağaç");
-        assert!(NOT_ON_GTK.iter().all(|name| LIST.iter().any(|c| c.0 == *name)));
+        assert!(NOT_ON_GTK.iter().all(|name| LIST.iter().any(|c| c.0.trim() == *name)));
     }
 
     #[test]
