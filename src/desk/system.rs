@@ -112,6 +112,7 @@ mod platform {
     use windows::Win32::System::ProcessStatus::{
         GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX, PROCESS_MEMORY_COUNTERS_EX2,
     };
+    use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -215,7 +216,12 @@ mod platform {
     pub fn listeners() -> Vec<(u16, String)> {
         let all = processes();
         let name = |pid: u32| all.iter().find(|p| p.0 == pid).map(|p| p.2.clone()).unwrap_or_default();
-        ports().into_iter().map(|(port, pid)| (port, name(pid))).collect()
+        // Windows hizmetleri 0. oturumda, kullanıcının başlattıkları kendi oturumunda çalışır
+        let service = |pid: u32| {
+            let mut session = 0;
+            unsafe { ProcessIdToSessionId(pid, &mut session) }.is_err() || session == 0
+        };
+        ports().into_iter().filter(|(_, pid)| !service(*pid)).map(|(port, pid)| (port, name(pid))).collect()
     }
 
     pub fn open_external(target: &str) {

@@ -50,6 +50,7 @@ def dene(ad, desen, komut, yeni_sekme, kapat, ortam=None):
     if ad == "Tüy":
         d = json.loads(subprocess.run([TUY, "--durum"], env=ortam, capture_output=True).stdout)
         print("   kendi göstergesi:", d["ram_mb"], "MB; bellekteki sekme:", sum(s["bellekte"] for s in d["sekmeler"]), d["surecler"])
+        print("   sayfalar:", [s["baslik"][:24] or s["adres"] for s in d["sekmeler"]])
         subprocess.run([TUY, ">uyut"], env=ortam)
         time.sleep(6)
         yaz(f"{ad}: uyut sonrası", olc(desen))

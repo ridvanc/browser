@@ -34,6 +34,7 @@ pub struct Host {
     pub context: WebContext,
     pub private: bool,
     pub gpu: bool,
+    pub dark: bool,
     pub domains: Rc<Vec<String>>,
     #[cfg(target_os = "linux")]
     pub fixed: gtk::Fixed,
@@ -47,7 +48,9 @@ impl Host {
         #[cfg(windows)]
         let builder = {
             use wry::WebViewBuilderExtWindows;
-            builder.with_browser_accelerator_keys(false).with_additional_browser_args(win::arguments(self.gpu))
+            // Sayfaların "prefers-color-scheme" tercihi Windows'a değil bizim temamıza uysun
+            let theme = if self.dark { wry::Theme::Dark } else { wry::Theme::Light };
+            builder.with_theme(theme).with_browser_accelerator_keys(false).with_additional_browser_args(win::arguments(self.gpu))
         };
         builder
     }

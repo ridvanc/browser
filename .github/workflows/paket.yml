@@ -29,8 +29,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
@@ -67,9 +67,9 @@ jobs:
           MSYS2_ARG_CONV_EXCL='*' build/Tuy-Kurulum-*.exe /VERYSILENT /SUPPRESSMSGBOXES
           "$LOCALAPPDATA/Programs/Tuy/tuy.exe" --surum | cat
           MSYS2_ARG_CONV_EXCL='*' "$LOCALAPPDATA/Programs/Tuy/unins000.exe" /VERYSILENT
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with: { name: windows, path: build/*, if-no-files-found: error }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with: { name: goruntu-windows, path: goruntu, retention-days: 7 }
 
@@ -78,8 +78,8 @@ jobs:
     timeout-minutes: 25
     if: ${{ !contains(github.event.head_commit.message, '[yalnız windows]') }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
@@ -97,9 +97,9 @@ jobs:
         run: for f in goruntu/*.png; do sips -s format jpeg -s formatOptions 45 --resampleWidth 760 "$f" --out k.jpg > /dev/null; echo "RESIM $(basename "$f" .png) $(base64 -i k.jpg | tr -d '\n')"; done
       - name: gecici ram
         run: python3 test/ram_olc.py build/Tuy.app/Contents/MacOS/tuy
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with: { name: macos, path: build/*.dmg, if-no-files-found: error }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with: { name: goruntu-macos, path: goruntu, retention-days: 7 }
 
@@ -110,7 +110,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with: { path: cikti, pattern: "[wm]*", merge-multiple: true }
       - run: gh release create "$GITHUB_REF_NAME" cikti/* --repo "$GITHUB_REPOSITORY" --title "Tüy $GITHUB_REF_NAME" --generate-notes
         env:

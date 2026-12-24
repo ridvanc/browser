@@ -202,6 +202,8 @@ pub fn run(arguments: &[String], private: bool) {
     let window = {
         use tao::platform::macos::WindowBuilderExtMacOS;
         window.with_titlebar_transparent(true).with_title_hidden(true).with_fullsize_content_view(true)
+            // Pencere düğmeleri 44 piksellik araç çubuğunun ortasına gelsin
+            .with_traffic_light_inset(LogicalPosition::new(14.0, 24.0))
     };
     #[cfg(windows)]
     let window = {
@@ -304,6 +306,7 @@ impl Desk {
             context: WebContext::new(Some(paths.data.join("web"))),
             private,
             gpu: settings.gpu,
+            dark: settings.dark,
             domains: Rc::new(if settings.blocker { domains } else { Vec::new() }),
             #[cfg(target_os = "linux")]
             fixed,

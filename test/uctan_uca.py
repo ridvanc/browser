@@ -162,7 +162,8 @@ try:
     bekle("tek sayfalık uygulamanın adresi izleniyor", lambda: etkin()["adres"].endswith("/spa/ikinci"))
 
     if SISTEM != "Linux":  # platforma özel kod Linux denemesinde yok
-        tuy(kok + "/reklam")
+        # localhost ile reklam.localhost aynı site sayılabilir; 127.0.0.1 kesin üçüncü taraftır
+        tuy(kok.replace("localhost", "127.0.0.1") + "/reklam")
         bekle("engelleyici listedeki adresi durduruyor", lambda: etkin()["baslik"] == "engellendi")
         tuy(">engelleyici")
         bekle("engelleyici sekmede kapatılabiliyor", lambda: etkin()["baslik"] == "gecti")
