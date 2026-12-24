@@ -41,7 +41,7 @@ Sağ üstteki sayı toplam RAM'i gösterir. Tıklayınca dökümü açılır.
 
 ### Windows ve macOS
 
-Paketleri GitHub Actions üretir: depoda **Actions > Paket > Run workflow**, bitince çalışmanın altındaki **Artifacts** bölümünden indir. `v` ile başlayan bir etiket gönderirsen (`git tag v0.1.0 && git push origin v0.1.0`) dosyalar **Releases** sayfasına da konur.
+Paketler deponun [Releases](https://github.com/ridvanc/browser/releases) sayfasındadır. Yeni yayın için `Cargo.toml` içindeki sürümü artır, sonra **Actions > Paket > Run workflow** de: iki sistemde derler, dener ve sayfaya koyar.
 
 | Sistem | Dosya | Gereken |
 |---|---|---|

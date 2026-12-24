@@ -1,9 +1,14 @@
-# Windows ve macOS paketleri. Çıktılar çalışmanın "Artifacts" bölümüne, etiketlerde Releases'a konur.
-#   Elle: Actions > Paket > Run workflow      Yayın: git tag v0.1.0 && git push origin v0.1.0
+# Windows ve macOS paketlerini üretir, dener ve Releases sayfasına koyar.
+#   Elle: Actions > Paket > Run workflow (sürüm Cargo.toml'dan okunur)   ya da: git tag v0.1.0 && git push origin v0.1.0
 # Özel depoda macOS dakikaları 10, Windows dakikaları 2 kat sayılır; bu yüzden her push'ta çalışmaz.
 name: Paket
 on:
   workflow_dispatch:
+    inputs:
+      yayinla:
+        description: Bitince Releases sayfasına koy (yalnızca main)
+        type: boolean
+        default: true
   push:
     tags: ["v*"]
 permissions:
@@ -79,7 +84,7 @@ jobs:
         with: { name: goruntu-macos, path: goruntu, retention-days: 7 }
 
   yayin:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (inputs.yayinla && github.ref == 'refs/heads/main')
     needs: [windows, macos]
     runs-on: ubuntu-latest
     permissions:
@@ -87,6 +92,30 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with: { path: cikti, pattern: "[wm]*", merge-multiple: true }
-      - run: gh release create "$GITHUB_REF_NAME" cikti/* --repo "$GITHUB_REPOSITORY" --title "Tüy $GITHUB_REF_NAME" --generate-notes
+      - name: Releases'a koy
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            surum=$GITHUB_REF_NAME
+          else
+            surum=$(ls cikti | sed -n 's/^Tuy-\(.*\)-macos\.dmg$/v\1/p')
+          fi
+          cat > notlar.md <<'SON'
+          | Sistem | Dosya |
+          |---|---|
+          | Windows 10/11 (x64) | `Tuy-Kurulum-…-x64.exe`, kurulumsuz: `.zip` |
+          | macOS 12+ (Apple Silicon ve Intel) | `.dmg` |
+
+          Paketler imzasızdır, ilk açılışta sistem uyarır.
+          - **Windows:** *Ek bilgi > Yine de çalıştır*
+          - **macOS:** açmayı bir kez dene, sonra *Sistem Ayarları > Gizlilik ve Güvenlik > Yine de Aç*
+          SON
+          if ! gh release view "$surum" > /dev/null 2>&1; then
+            gh release create "$surum" cikti/* --target "$GITHUB_SHA" --title "Tüy $surum" --notes-file notlar.md
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            gh release upload "$surum" cikti/* --clobber # yayın sayfası elle açılmış
+          else
+            echo "::warning::$surum zaten yayında, dokunulmadı. Yeni yayın için Cargo.toml'daki sürümü artır."
+          fi
