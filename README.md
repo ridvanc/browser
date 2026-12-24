@@ -19,12 +19,12 @@ Görüntüler Windows ve macOS arayüzünün Linux'taki geliştirme derlemesinde
 
 Altı sekme: Node.js belgeleri, PyPI, crates.io, pub.dev, hex.pm, Packagist. Tek ölçümdür; GPU'su olmayan bir sanal makinede, 1x ekranda alındı. Senin makinende sayılar değişir; 2x ekranda daha yüksek çıkar. Tüy'de bu sekmelerin üçü bellekteydi, üçü uyuyordu. Chromium altısını da yüklü tuttu.
 
-**Windows ve macOS.** Aynı altı sayfa, GitHub'ın sanal makinelerinde ikişer kez ölçüldü; iki sonuç farklıysa ikisi de yazılı. Sayılar işletim sisteminden alındı.
+**Windows ve macOS.** Aynı altı sayfa, GitHub'ın sanal makinelerinde Windows'ta üç, macOS'te iki kez ölçüldü; en düşük ve en yüksek sonuç yazılı. Sayılar işletim sisteminden alındı. macOS sütunu 0.1.0 sürümünündür.
 
 | Durum | Windows: Tüy | Windows: Chrome | macOS: Tüy | macOS: Chrome |
 |---|---:|---:|---:|---:|
-| Boş pencere | 97-99 MB | 109-346 MB | 60-83 MB | 261-262 MB |
-| 1 sayfa | 210-211 MB | 490-523 MB | 132-157 MB | 376-406 MB |
+| Boş pencere | 97-101 MB | 109-346 MB | 60-83 MB | 261-262 MB |
+| 1 sayfa | 210-235 MB | 480-523 MB | 132-157 MB | 376-406 MB |
 | 6 sekme | 233-246 MB | 504-507 MB | 196-212 MB | 534-548 MB |
 | 6 sekme, `>uyut` sonrası | 153-156 MB | - | 125-131 MB | - |
 
