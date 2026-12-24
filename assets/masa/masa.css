@@ -229,7 +229,7 @@ details pre { max-height: 180px; margin-top: 6px; }
 #sahte-listesi:empty { display: none; } .sahte { display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 0 4px; } .sahte:hover { background: var(--hafif); } .sahte.secili { background: color-mix(in srgb, var(--vurgu) 18%, transparent); }
 .sahte input { flex: none; margin: 0; accent-color: var(--vurgu); } .sahte > button:nth-child(2) { flex: 1; min-width: 0; padding: 4px 0; text-align: left; font: 12px var(--sabit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; } .sahte.kapali > button:nth-child(2) { color: var(--soluk); }
 .sahte b { font: 600 12px var(--sabit); } .sahte .sil { padding: 2px 6px; font-size: 12px; color: var(--soluk); } .sahte .sil:hover { color: var(--kotu); }
-.form .satir { margin: 0; flex-wrap: nowrap; align-items: center; } .form .satir select { flex: none; } .form .satir button { min-height: 28px; } .form .ince label { flex-direction: row; align-items: center; gap: 6px; } .form .ince input { flex: none; width: 74px; padding: 3px 6px; }
+.form .satir { margin: 0; flex-wrap: nowrap; align-items: center; } .form .satir select { flex: none; } .form .satir button { min-height: 28px; } .form .ince { flex-wrap: wrap; } .form .ince label { flex-direction: row; align-items: center; gap: 6px; } .form .ince input { flex: none; width: 74px; padding: 3px 6px; }
 .form p { margin: 0; color: var(--soluk); font-size: 12px; }
 #cubuk #sahte-gosterge { color: var(--orta); }
 
