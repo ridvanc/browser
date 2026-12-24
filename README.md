@@ -78,6 +78,7 @@ macOS'te `Ctrl` yerine `⌘` kullanılır; RAM dökümü `⌥⌘M`, geliştirici
 | Yetenek | Nasıl |
 |---|---|
 | **API istemcisi**: istek gönder, yanıtı biçimlenmiş gör, cURL olarak kopyala | `Ctrl+E` |
+| **Ağ izleyici** (Windows ve macOS): sitenin yolladığı bütün istekler; süzme, başlıklar, süre çizgisi, başka siteye gidenler, engellenenler. İsteği cURL olarak kopyala ya da API istemcisinde aç | `Ctrl+Shift+E` ya da alttaki **Ağ** |
 | **cURL'den istek**: adres çubuğuna yapıştırılan `curl …` burada açılır, arama motoruna gitmez | yapıştır, `Enter` |
 | **Yerel sunucu açma**: çalışanlar başlangıç ekranında listelenir | `:3000` |
 | **Sunucuyu bekleme**: kapalıysa bekler, açılınca sayfayı kendisi yükler | kendiliğinden |

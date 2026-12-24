@@ -9,6 +9,7 @@ pub const LIST: &[(&str, &str, &str)] = &[
     ("bul", "Sayfada bul", "Ctrl+F"),
     ("api", "API istemcisi", "Ctrl+E"),
     ("not", "Not defteri", "Ctrl+J"),
+    ("ag", "Ağ izleyici", "Ctrl+Shift+E"),
     ("oku", "Okuma görünümü", ""),
     ("gece", "Sayfayı koyulaştır", ""),
     ("ekran", "Tam sayfa ekran görüntüsü", ""),
@@ -37,6 +38,16 @@ pub const LIST: &[(&str, &str, &str)] = &[
     ("hex ", "Onluk, onaltılık, ikilik", ""),
     ("yardim", "Yardım", ""),
 ];
+
+/// Linux arayüzünde (GTK) henüz olmayan komutlar.
+#[cfg(any(gtk, test))]
+pub const NOT_ON_GTK: &[&str] = &["ag"];
+
+/// Yardım metninden verilen komutların satırlarını çıkarır.
+pub fn without(help: &str, commands: &[&str]) -> String {
+    let missing = |line: &str| commands.iter().any(|name| line.trim_start().starts_with(&format!(">{name} ")));
+    help.lines().filter(|line| !missing(line)).collect::<Vec<_>>().join("\n")
+}
 
 /// Adres çubuğunun altındaki satırlar: (görünen, değer).
 /// Değer bir adres, `>komut` ya da `sekme:NUMARA` olur. `open`: etkin olmayan açık sekmeler.
@@ -70,6 +81,13 @@ pub fn suggestions(typed: &str, open: &[(u64, Page)], bookmarks: &[Page], histor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_commands_leave_the_help() {
+        let help = without("A\n  >ag    Ağ\n  >agac  Ağaç", &["ag"]);
+        assert_eq!(help, "A\n  >agac  Ağaç");
+        assert!(NOT_ON_GTK.iter().all(|name| LIST.iter().any(|c| c.0 == *name)));
+    }
 
     #[test]
     fn rows_for_commands_tabs_and_pages() {

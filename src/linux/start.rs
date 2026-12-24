@@ -157,5 +157,7 @@ pub fn suggestions(app: &App, typed: &str) -> Vec<(String, String)> {
             open.push((tab.id, Page { url: tab.url.clone(), title: tab.title.clone() }));
         }
     }
-    catalog::suggestions(typed, &open, &app.bookmarks.borrow(), &app.history.borrow())
+    let mut rows = catalog::suggestions(typed, &open, &app.bookmarks.borrow(), &app.history.borrow());
+    rows.retain(|(_, value)| !catalog::NOT_ON_GTK.contains(&value.trim_start_matches('>').trim()));
+    rows
 }

@@ -11,6 +11,10 @@ const SIMGELER = {
   menu: "M3 4.5h10M3 8h10M3 11.5h10", arti: "M8 3v10M3 8h10", yukari: "m3 10 5-5 5 5", asagi: "m3 6 5 5 5-5",
   yildiz: "m8 2 1.8 3.7 4.1.6-3 2.9.7 4-3.6-1.9-3.6 1.9.7-4-3-2.9 4.1-.6Z", kilit: "M4 7.5h8V13H4ZM5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2",
   uyari: "M8 2.5 14 13H2ZM8 6.5v3M8 11.3v.1", yer: "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2ZM2 8h12M8 2c2 2 2.5 4 2.5 6S10 12 8 14c-2-2-2.5-4-2.5-6S6 4 8 2", ok: "M2 5h9M8 2l3 3-3 3M14 11H5M8 8l-3 3 3 3",
+  ag: "M2 8.5h2.5L6.5 3.5l3 9L11.5 8.5H14", api: "M6 3C4.5 3 4.5 4 4.5 5.5S4 8 2.5 8C4 8 4.5 9 4.5 10.5S4.5 13 6 13M10 3c1.5 0 1.5 1 1.5 2.5S12 8 13.5 8C12 8 11.5 9 11.5 10.5S11.5 13 10 13",
+  not: "M4 2.5h5.5L12.5 5.5v8H4ZM6 8h4.5M6 10.5h3", bellek: "M4.5 4.5h7v7h-7ZM6.5 2v2.5M9.5 2v2.5M6.5 11.5V14M9.5 11.5V14M2 6.5h2.5M2 9.5h2.5M11.5 6.5H14M11.5 9.5H14",
+  komut: "m3 4 4 4-4 4M8.5 12.5H13", kalkan: "M8 2l5 1.800v3.700c0 3-2 5.200-5 6.5-3-1.300-5-3.5-5-6.5V3.800Z", telefon: "M5 2h6v12H5ZM7.300 12h1.400", betik: "m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5l3.5 3.5-3.5 3.5",
+  cop: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5", ara: "M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM10.5 10.5 13.5 13.5", saat: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5v3l2 1.5", sekme: "M2.5 4h4l1 2h6v7h-11Z",
 };
 function simge(ad) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -58,6 +62,16 @@ addEventListener("resize", olc);
 
 // --- Adres çubuğu ---
 const adres = $("adres");
+/** Odakta değilken görünen hali: alan adı koyu, gerisi soluk */
+function adresCiz() {
+  const parca = /^(https?:\/\/)(www\.)?([^/?#]+)(.*)$/.exec(adres.value);
+  adres.classList.toggle("gizli", !!parca);
+  $("adres-gosterim").replaceChildren(...(parca ? [kur("b", "", parca[3]), parca[4] === "/" ? "" : parca[4]] : []));
+}
+function adresYaz(metin) {
+  adres.value = metin;
+  adresCiz();
+}
 function onerileriKapat() {
   if ($("oneriler").hidden) return;
   $("oneriler").hidden = true;
@@ -74,11 +88,11 @@ function git(metin) {
     return;
   }
   adres.blur();
-  adres.value = durum ? durum.adres : "";
+  adresYaz(durum ? durum.adres : "");
   yolla("git", metin);
 }
 adres.addEventListener("focus", () => setTimeout(() => adres.value !== ">" && adres.select()));
-adres.addEventListener("blur", onerileriKapat);
+adres.addEventListener("blur", () => (onerileriKapat(), adresCiz()));
 adres.addEventListener("input", () => (adres.value.trim() ? yolla("yaz", adres.value) : onerileriKapat()));
 adres.addEventListener("keydown", (event) => {
   const satirlar = [...$("oneriler").children];
@@ -86,7 +100,7 @@ adres.addEventListener("keydown", (event) => {
     git(satirlar[secili]?.dataset.deger ?? adres.value);
   } else if (event.key === "Escape") {
     if (!$("oneriler").hidden) return onerileriKapat();
-    adres.value = durum.adres;
+    adresYaz(durum.adres);
     yolla("sayfaya");
   } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
@@ -101,7 +115,7 @@ adres.addEventListener("keydown", (event) => {
 
 // --- Düğmeler ---
 const komut = (id, ad) => $(id).addEventListener("click", () => yolla("komut", ad));
-for (const [id, ad] of [["geri", "geri"], ["ileri", "ileri"], ["yenile", "yenile"], ["yildiz", "yer-imi"], ["yeniden", "yenile"]]) komut(id, ad);
+for (const [id, ad] of [["geri", "geri"], ["ileri", "ileri"], ["yenile", "yenile"], ["yildiz", "yer-imi"], ["yeniden", "yenile"], ["ag-yenile", "yenile"]]) komut(id, ad);
 $("ram").addEventListener("click", () => (panel === "ram" ? panelAc("") : yolla("komut", "ram")));
 $("menu").addEventListener("click", () => panelAc(panel === "menu" ? "" : "menu"));
 $("panel-kapat").addEventListener("click", () => panelAc(""));
@@ -121,26 +135,46 @@ function panelAc(ad) {
   for (const biri in PANELLER) $("panel-" + biri).hidden = biri !== ad;
   if (ad === "not") $("panel-not").focus();
   if (durum) panelCiz();
+  cubukSec();
   olc();
+}
+// Burada adı geçmeyen komut "Diğer"e düşer
+const GRUPLAR = {
+  "Sayfa": ["bul", "oku", "gece", "ekran", "yazdir", "kaynak", "temizle"],
+  "Geliştirme": ["ag", "api", "not", "mobil", "genislik ", "izle ", "js", "resim"],
+  "Bellek ve engelleme": ["ram", "uyut", "uyanik", "engelleyici", "engelle"],
+  "Pencere": ["yeni", "gizli", "yan"],
+  "Dönüştürücüler": ["b64 ", "b64coz ", "url ", "urlcoz ", "jwt ", "epoch ", "hex "],
+};
+function menuCiz() {
+  const kalan = new Map(durum.komutlar.map((k) => [k[0], k]));
+  const dugme = ([ad, anlam, kisayol]) => {
+    const el = kur("button", "", kur("span", "", anlam), kur("kbd", "", tus(kisayol) || ">" + ad.trim()));
+    el.addEventListener("click", () => (panelAc(""), git(">" + ad)));
+    return el;
+  };
+  const cikar = (ad) => {
+    const bulunan = kalan.get(ad);
+    kalan.delete(ad);
+    return bulunan ? [dugme(bulunan)] : [];
+  };
+  const bolumler = Object.entries(GRUPLAR).flatMap(([baslik, adlar]) => [kur("h2", "", baslik), ...adlar.flatMap(cikar)]);
+  $("panel-menu").replaceChildren(...bolumler, kur("h2", "", "Diğer"), ...[...kalan.values()].map(dugme));
 }
 function panelCiz() {
   if (panel === "ram") {
-    const satirlar = [...durum.surecler].sort((a, b) => b[1] - a[1]).map(([ad, mb]) => kur("div", "surec", kur("span", "", ad), kur("span", "", mb + " MB")));
+    const sirali = [...durum.surecler].sort((a, b) => b[1] - a[1]);
+    const satirlar = sirali.map(([ad, mb]) => {
+      const cizgi = kur("i");
+      cizgi.style.width = (100 * mb) / Math.max(1, sirali[0][1]) + "%";
+      return kur("div", "surec", kur("span", "", ad), kur("span", "soluk", mb + " MB"), cizgi);
+    });
     const uyku = durum.sekmeler.filter((s) => s.uyuyor).length;
     const uyut = kur("button", "birincil", "Diğer sekmeleri uyut");
     uyut.addEventListener("click", () => yolla("komut", "uyut"));
     $("panel-ram").replaceChildren(kur("div", "toplam", durum.ram + " MB"), ...satirlar, kur("p", "", `${durum.sekmeler.length} sekme, ${uyku} tanesi uykuda. Uyuyan sekme bellek kullanmaz.`), uyut);
   } else if (panel === "menu" && !$("panel-menu").childElementCount) {
-    $("panel-menu").replaceChildren(
-      ...durum.komutlar.map(([ad, anlam, kisayol]) => {
-        const dugme = kur("button", "", kur("span", "", anlam), kur("span", "", tus(kisayol) || ">" + ad.trim()));
-        dugme.addEventListener("click", () => {
-          panelAc("");
-          git(">" + ad);
-        });
-        return dugme;
-      }),
-    );
+    menuCiz();
   }
 }
 let notZamani = 0;
@@ -150,6 +184,198 @@ $("panel-not").addEventListener("input", () => {
   notZamani = setTimeout(notKaydet, 600);
 });
 $("panel-not").addEventListener("blur", notKaydet);
+
+// --- Alt çubuk: sık kullanılanlar ve bu sekmenin ayarları ---
+const SOL = [["ag", "ag", "Ağ", "Ağ izleyici", "Ctrl+Shift+E"], ["api", "api", "API", "API istemcisi", "Ctrl+E"], ["not", "not", "Not", "Not defteri", "Ctrl+J"], ["komut", "komut", "Komut", "Komutlar", "Ctrl+K"]];
+const GENISLIKLER = [[0, "Tam"], [390, "390"], [768, "768"], [1024, "1024"]];
+const GECISLER = [["mobil", "telefon", "Telefon"], ["js", "betik", "JavaScript"], ["engelleyici", "kalkan", "Engelleyici"]];
+for (const [ad, sekil, yazi, baslik, kisayol] of SOL) {
+  const el = kur("button", "", simge(sekil), kur("span", "", yazi));
+  el.dataset.ad = ad;
+  el.title = `${baslik} (${tus(kisayol)})`;
+  el.addEventListener("click", () => yolla("komut", ad));
+  $("cubuk-sol").append(el);
+}
+for (const [px, yazi] of GENISLIKLER) {
+  const el = kur("button", "", yazi);
+  el.dataset.px = px;
+  el.addEventListener("click", () => yolla("komut", "genislik " + px));
+  $("genislikler").append(el);
+}
+for (const [ad, sekil, yazi] of GECISLER) {
+  const el = kur("button", "", simge(sekil), kur("span", "", yazi));
+  el.dataset.ad = ad;
+  el.addEventListener("click", () => yolla("komut", ad));
+  $("gecisler").append(el);
+}
+function cubukSec() {
+  for (const el of $("cubuk-sol").children) {
+    const ad = el.dataset.ad;
+    el.classList.toggle("secili", ad === "api" ? durum?.tur === "api" : ad === cekmece || ad === panel);
+  }
+}
+function cubukCiz() {
+  const sayfa = durum.tur === "sayfa";
+  $("genislikler").hidden = $("gecisler").hidden = !sayfa;
+  cubukSec();
+  for (const el of $("genislikler").children) el.classList.toggle("secili", Number(el.dataset.px) === durum.genislik);
+  for (const el of $("gecisler").children) {
+    const acik = durum.ayar[el.dataset.ad];
+    const telefon = el.dataset.ad === "mobil";
+    // Olağan durum soluktur: yalnızca değiştirilmiş ayar göze çarpar
+    el.classList.toggle("secili", telefon && acik);
+    el.classList.toggle("kapali", !telefon && !acik);
+    el.title = telefon ? "Telefon görünümü: 390 px, iPhone kimliği" : `${el.textContent}: bu sekmede ${acik ? "açık" : "kapalı"}`;
+  }
+}
+
+// --- Alttaki çekmece ---
+let cekmece = "";
+/** Sayfa olmayan ekranda (API istemcisi, başlangıç) gösterecek bir şeyi yoktur, yer kaplamaz */
+function cekmeceCiz() {
+  $("cekmece").hidden = !cekmece || durum?.tur !== "sayfa";
+}
+function cekmeceAc(ad) {
+  cekmece = ad;
+  $("bolum-ag").hidden = ad !== "ag";
+  cekmeceCiz();
+  yolla("cekmece", ad);
+  if (!ad) agSil();
+  cubukSec();
+  olc();
+}
+for (const el of document.querySelectorAll("[data-kapat]")) el.addEventListener("click", () => cekmeceAc(""));
+$("tutamak").addEventListener("pointerdown", (event) => {
+  $("tutamak").setPointerCapture(event.pointerId);
+  $("tutamak").classList.add("tutuldu");
+});
+$("tutamak").addEventListener("pointermove", (event) => {
+  if (!$("tutamak").hasPointerCapture(event.pointerId)) return;
+  const boy = $("cekmece").getBoundingClientRect().bottom - event.clientY;
+  $("cekmece").style.setProperty("--boy", Math.max(130, Math.min(innerHeight - 200, boy)) + "px");
+  olc();
+});
+$("tutamak").addEventListener("lostpointercapture", () => $("tutamak").classList.remove("tutuldu"));
+
+// --- Ağ izleyici ---
+const TURLER = [["", "Hepsi"], ["veri", "Veri"], ["belge", "Belge"], ["betik", "Betik"], ["stil", "Stil"], ["resim", "Resim"], ["diger", "Diğer"]];
+const agListe = new Map(); // sıra no → { veri, el }
+let agTur = "";
+let agSecili = 0;
+const boyut = (bayt) => (bayt == null ? "" : bayt < 1000 ? bayt + " B" : bayt < 1e6 ? (bayt / 1000).toFixed(bayt < 1e4 ? 1 : 0).replace(".", ",") + " KB" : (bayt / 1e6).toFixed(1).replace(".", ",") + " MB");
+const sure = (ms) => (ms == null ? "" : ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1).replace(".", ",") + " sn");
+const hatali = (v) => !v.engel && (!!v.hata || v.durum >= 400);
+function agSil() {
+  agListe.clear();
+  agSecili = 0;
+  $("ag-satirlar").replaceChildren();
+  $("ag-ayrinti").hidden = true;
+}
+function agUyar(v) {
+  const bilinen = TURLER.some(([tur]) => tur && tur === v.tur);
+  if (agTur && (agTur === "diger" ? bilinen : agTur !== v.tur)) return false;
+  if ($("ag-ucuncu").classList.contains("secili") && !v.ucuncu) return false;
+  const kelimeler = $("ag-suz").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const metin = `${v.adres} ${v.yontem} ${v.durum || ""} ${v.engel ? "engellendi" : ""} ${v.hata ? "hata " + v.hata : ""}`.toLowerCase();
+  return kelimeler.every((kelime) => metin.includes(kelime));
+}
+function agSatiri(v) {
+  const yol = v.adres.replace(/^[a-z]+:\/\/[^/?#]*/, "");
+  const son = yol.split(/[?#]/)[0].split("/").filter(Boolean).pop();
+  const sorgu = yol.includes("?") ? yol.slice(yol.indexOf("?")) : "";
+  const bitti = v.sure != null;
+  const yazi = v.engel ? "engel" : v.hata ? "hata" : v.durum || (bitti ? "–" : "…");
+  const sinif = v.engel ? "orta" : hatali(v) ? "kotu" : v.durum >= 300 || !v.durum ? "soluk" : "iyi";
+  const el = kur("div", "ag-satir" + (v.onceki ? " onceki" : "") + (v.n === agSecili ? " secili" : ""),
+    kur("span", sinif, String(yazi)), kur("span", "", v.yontem), kur("span", "", (son || "/") + sorgu), kur("span", v.ucuncu ? "baska" : "", v.alan),
+    kur("span", "", v.tur), kur("span", "", v.onbellek ? "önbellek" : boyut(v.bayt)), kur("span", "zaman", kur("b", "", sure(v.sure)), kur("i")));
+  el.style.setProperty("--b", v.bas);
+  el.style.setProperty("--s", v.sure ?? 0);
+  el.dataset.n = v.n;
+  el.title = v.adres + (v.hata ? "\n" + v.hata : "") + (v.engel ? "\nEngelleyici durdurdu" : "") + (v.ucuncu ? "\nBaşka bir siteye gitti" : "");
+  el.hidden = !agUyar(v);
+  return el;
+}
+function agOzet() {
+  const hepsi = [...agListe.values()].map((k) => k.veri);
+  const aralik = (liste) => {
+    const bas = Math.min(...liste.map((v) => v.bas));
+    return [bas, Math.max(1, Math.max(...liste.map((v) => v.bas + (v.sure ?? 0))) - bas)];
+  };
+  const bosluk = (ad, liste) => {
+    if (!liste.length) return;
+    const [bas, uzunluk] = aralik(liste);
+    $("ag-satirlar").style.setProperty("--bas" + ad, bas);
+    $("ag-satirlar").style.setProperty("--aralik" + ad, uzunluk);
+  };
+  const onceki = hepsi.filter((v) => v.onceki);
+  bosluk("0", onceki);
+  bosluk("", hepsi.filter((v) => !v.onceki));
+
+  const gorunen = hepsi.filter(agUyar);
+  const say = (kosul) => gorunen.filter(kosul).length;
+  const parcalar = [kur("span", "", gorunen.length === hepsi.length ? `${hepsi.length} istek` : `${gorunen.length} / ${hepsi.length} istek`)];
+  const toplam = gorunen.reduce((t, v) => t + (v.bayt || 0), 0);
+  if (toplam) parcalar.push(kur("span", "", boyut(toplam)));
+  const [kotu, engel, baska] = [say(hatali), say((v) => v.engel), say((v) => v.ucuncu && !v.engel)];
+  if (kotu) parcalar.push(kur("span", "kotu", `${kotu} hata`));
+  if (engel) parcalar.push(kur("span", "orta", `${engel} engellendi`));
+  if (baska) parcalar.push(kur("span", "", `${baska} tanesi başka siteye`));
+  if (onceki.length) {
+    const yenile = kur("button", "", "Yenile");
+    yenile.addEventListener("click", () => yolla("komut", "yenile"));
+    parcalar.push(kur("span", "", "Soluk satırlar izleyici açılmadan önce gitti; ayrıntıları için"), yenile);
+  }
+  $("ag-ozet").replaceChildren(...parcalar);
+  const bos = $("ag-satirlar").querySelector(".ag-bosluk");
+  if (hepsi.length) bos?.remove();
+  else if (!bos) $("ag-satirlar").append(kur("div", "ag-bosluk", "Henüz istek yok. Sayfa bir şey istedikçe burada görünür."));
+}
+function agSuz() {
+  for (const { veri, el } of agListe.values()) el.hidden = !agUyar(veri);
+  agOzet();
+}
+function agSec(n) {
+  agListe.get(agSecili)?.el.classList.remove("secili");
+  agSecili = n;
+  agListe.get(n)?.el.classList.add("secili");
+  agListe.get(n)?.el.scrollIntoView({ block: "nearest" });
+  $("ag-ayrinti").hidden = !n;
+  if (n) yolla("ag-ayrinti", n);
+}
+function ciftler(metin) {
+  const el = kur("div", "ciftler");
+  for (const satir of metin.split("\n").filter(Boolean)) {
+    const ayrac = satir.indexOf(": ", 1);
+    el.append(kur("span", "", ayrac < 0 ? satir : satir.slice(0, ayrac)), kur("span", "", ayrac < 0 ? "" : satir.slice(ayrac + 2)));
+  }
+  return el;
+}
+for (const [tur, yazi] of TURLER) {
+  const el = kur("button", tur ? "" : "secili", yazi);
+  el.addEventListener("click", () => {
+    agTur = tur;
+    for (const biri of $("ag-turler").children) biri.classList.toggle("secili", biri === el);
+    agSuz();
+  });
+  $("ag-turler").append(el);
+}
+$("ag-suz").addEventListener("input", agSuz);
+$("ag-ucuncu").addEventListener("click", () => ($("ag-ucuncu").classList.toggle("secili"), agSuz()));
+$("ag-tut").addEventListener("click", () => yolla("ag-tut", $("ag-tut").classList.toggle("secili")));
+$("ag-temizle").addEventListener("click", () => yolla("ag-yap", "temizle", 0));
+$("ag-satirlar").addEventListener("mousedown", (event) => {
+  const satir = event.target.closest("[data-n]");
+  if (satir && event.button === 0) agSec(Number(satir.dataset.n) === agSecili ? 0 : Number(satir.dataset.n));
+});
+$("ag-satirlar").addEventListener("keydown", (event) => {
+  const adim = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!adim) return;
+  event.preventDefault();
+  const gorunen = [...agListe.values()].filter((k) => !k.el.hidden).map((k) => k.veri.n);
+  const yer = gorunen.indexOf(agSecili);
+  agSec(gorunen[Math.max(0, Math.min(gorunen.length - 1, yer + adim))] || 0);
+});
 
 // --- Sayfada bul ---
 const bul = $("bul-metin");
@@ -198,7 +424,11 @@ $("istek-adresi").addEventListener("paste", (event) => {
 
 // --- Klavye. Windows'ta tuşları WebView2 olayı, macOS'te menü yakalar ---
 addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && panel) panelAc("");
+  if (event.key === "Escape" && event.target !== adres && event.target !== bul) {
+    if (cekmece === "ag" && agSecili) agSec(0);
+    else if (panel) panelAc("");
+    else if (cekmece) cekmeceAc("");
+  }
   if (sistem === "windows") return;
   const islev = /^F\d+$/.test(event.key);
   if (!islev && (mac || !(event.ctrlKey || event.altKey))) return;
@@ -223,7 +453,9 @@ function sekmeleriCiz() {
     const sekme = kur("div", "sekme" + (s.id === durum.etkin ? " etkin" : "") + (s.uyuyor ? " uyuyor" : ""));
     sekme.title = (s.adres ? `${s.ad}\n${s.adres}` : s.ad) + (s.uyuyor ? "\n(uykuda, bellek kullanmıyor)" : "") + (s.uyanik ? "\n(uyutulmaz)" : "");
     let resim = simge(s.yerel ? "ok" : "yer");
-    if (s.simge) {
+    if (s.yukleniyor) {
+      resim = kur("span", "donen");
+    } else if (s.simge) {
       const yedek = resim;
       resim = document.createElement("img");
       resim.addEventListener("error", () => resim.replaceWith(yedek), { once: true });
@@ -259,15 +491,26 @@ function kart(bas, ad, ayrinti, url) {
   el.addEventListener("click", () => yolla("git", url));
   return el;
 }
-const sayfaKarti = ([ad, kisa, url]) => kart(kur("span", "harf", (kisa.replace(/^(www\.|\/+)/, "")[0] || "?").toUpperCase()), ad || kisa, kisa, url);
+function sayfaKarti([ad, kisa, url]) {
+  const alan = kisa.replace(/^(www\.|\/+)/, "").split(/[/?#]/)[0];
+  const harf = kur("span", "harf", (alan[0] || "?").toUpperCase());
+  harf.style.setProperty("--ton", [...alan].reduce((t, h) => (t * 31 + h.codePointAt(0)) % 360, 7));
+  return kart(harf, ad || kisa, ad && ad !== kisa ? kisa : "", url);
+}
 function bosCiz() {
   $("altyazi").textContent = durum.gizli ? "Gizli pencere: kapanınca çerez, geçmiş ve oturum silinir." : `Yazılımcı için hafif tarayıcı · şu an ${durum.ram} MB`;
   kartlar("sunucular", "sunucu-bolumu", durum.sunucular, ([port, ad]) => kart(kur("span", "nokta"), "localhost:" + port, ad || "yerel sunucu", `http://localhost:${port}/`));
   kartlar("imler", "imler-bolumu", durum.yer_imleri, sayfaKarti);
   kartlar("ziyaretler", "ziyaret-bolumu", durum.ziyaretler, sayfaKarti);
-  if (!$("ipuclari").childElementCount) {
-    const ipuclari = [["Ctrl+K", "komutlar"], ["Ctrl+E", "API istemcisi"], ["Ctrl+J", "not defteri"], ["Ctrl+M", "RAM dökümü"], ["Ctrl+Shift+M", "sayfa genişliği"], ["Ctrl+B", "sekmeleri yana al"]];
-    $("ipuclari").append(...ipuclari.map(([t, ne]) => kur("span", "", kur("kbd", "", tus(t)), ne)));
+  if (!$("araclar").childElementCount) {
+    const araclar = [["komut", "komut", "Komutlar", "Ctrl+K"], ["api", "api", "API istemcisi", "Ctrl+E"], ["not", "not", "Not defteri", "Ctrl+J"], ["ram", "bellek", "RAM dökümü", "Ctrl+M"]];
+    $("araclar").append(
+      ...araclar.map(([ad, sekil, yazi, kisayol]) => {
+        const el = kur("button", "", simge(sekil), kur("span", "", yazi), kur("kbd", "", tus(kisayol)));
+        el.addEventListener("click", () => yolla("komut", ad));
+        return el;
+      }),
+    );
   }
 }
 function kilitCiz() {
@@ -282,13 +525,24 @@ function kilitCiz() {
   kilit.replaceChildren(simge(yerel ? "yer" : guvenli ? "kilit" : "uyari"));
 }
 
+/** Rust "ad  —  ayrıntı" biçiminde yollar; komutların anlamı ve kısayolu listeden gelir */
+function oneriSatiri(yazi, deger) {
+  if (deger.startsWith(">")) {
+    const [ad, anlam, kisayol] = durum.komutlar.find(([ad]) => ">" + ad === deger) || [deger.slice(1), yazi, ""];
+    return kur("li", "", simge("komut"), kur("b", "", anlam), kur("small", "", ">" + ad), kur("kbd", "", tus(kisayol)));
+  }
+  if (deger.startsWith("sekme:")) return kur("li", "", simge("sekme"), kur("b", "", yazi.slice(yazi.indexOf(": ") + 2)), kur("small", "", "Açık sekmeye geç"));
+  const ayrac = yazi.lastIndexOf("  —  ");
+  return kur("li", "", simge("saat"), kur("b", "", ayrac < 0 ? yazi : yazi.slice(0, ayrac)), kur("small", "", ayrac < 0 ? "" : yazi.slice(ayrac + 5)));
+}
+
 window.tuy = {
   durum(yeni) {
     const once = durum;
     durum = yeni;
     const degisti = (...adlar) => !once || adlar.some((ad) => JSON.stringify(once[ad]) !== JSON.stringify(yeni[ad]));
     if (degisti("sekmeler", "etkin")) sekmeleriCiz();
-    if (degisti("etkin", "adres") && (degisti("etkin") || document.activeElement !== adres)) adres.value = yeni.adres;
+    if (degisti("etkin", "adres") && (degisti("etkin") || document.activeElement !== adres)) adresYaz(yeni.adres);
     if (degisti("etkin", "tur", "adres")) kilitCiz();
     if (degisti("etkin", "tur")) $("bul").hidden = true;
     for (const tur of ["bos", "api", "hata", "metin"]) $(tur).hidden = yeni.tur !== tur;
@@ -303,10 +557,12 @@ window.tuy = {
     $("ileri").disabled = !yeni.ileri;
     $("yildiz").hidden = yeni.tur !== "sayfa" && yeni.tur !== "hata";
     $("yildiz").classList.toggle("dolu", yeni.yer_imi);
+    cubukCiz();
+    cekmeceCiz();
     $("ilerleme").hidden = !yeni.sekmeler.find((s) => s.id === yeni.etkin)?.yukleniyor;
     $("ram").textContent = yeni.ram + " MB";
     $("ram").className = yeni.ram_sinif;
-    if (degisti("yan")) yeni.yan ? document.querySelector("main").prepend($("sekmeler")) : $("ust").insertBefore($("sekmeler"), $("ram"));
+    if (degisti("yan")) yeni.yan ? document.querySelector("main").prepend($("sekmeler")) : $("ust").insertBefore($("sekmeler"), $("menu"));
     if (panel) panelCiz();
     olc();
   },
@@ -316,7 +572,7 @@ window.tuy = {
     $("oneriler").hidden = !satirlar.length;
     $("oneriler").replaceChildren(
       ...satirlar.map(([yazi, deger]) => {
-        const satir = kur("li", "", yazi);
+        const satir = oneriSatiri(yazi, deger);
         satir.dataset.deger = deger;
         satir.addEventListener("mousedown", (event) => (event.preventDefault(), git(deger)));
         return satir;
@@ -326,9 +582,17 @@ window.tuy = {
   },
   bildir([metin, saniye]) {
     clearTimeout(zamanlayici);
-    $("bildirim").textContent = metin;
-    $("bildirim").hidden = false;
-    zamanlayici = setTimeout(() => (($("bildirim").hidden = true), olc()), saniye * 1000);
+    // Kısa ileti alt çubukta görünür ve sayfayı oynatmaz; sığmayan için ayrı şerit açılır
+    $("ileti").textContent = metin;
+    const sigar = !metin.includes("\n") && $("ileti").scrollWidth <= $("ileti").clientWidth;
+    if (!sigar) $("ileti").textContent = "";
+    $("bildirim").textContent = sigar ? "" : metin;
+    $("bildirim").hidden = sigar;
+    zamanlayici = setTimeout(() => {
+      $("ileti").textContent = "";
+      $("bildirim").hidden = true;
+      olc();
+    }, saniye * 1000);
     olc();
   },
   sor(url) {
@@ -350,6 +614,58 @@ window.tuy = {
     $("yanit-basliklari").hidden = !basliklar;
     $("yanit-basliklari").lastElementChild.textContent = basliklar;
     $("yanit").textContent = govde;
+  },
+  cekmece(ad) {
+    // Aynı kısayol açar ve kapatır
+    const kapat = cekmece === ad;
+    cekmeceAc(kapat ? "" : ad);
+    if (!kapat && durum.tur !== "sayfa") this.bildir(["Bir site açınca burada görünecek", 5]);
+    if (kapat) yolla("sayfaya");
+  },
+  ag({ bastan, satirlar }) {
+    if (cekmece !== "ag") return;
+    const kutu = $("ag-satirlar");
+    const sonda = kutu.scrollTop > 0 && kutu.scrollTop + kutu.clientHeight > kutu.scrollHeight - 30;
+    if (bastan) {
+      const secili = agSecili;
+      agSil();
+      if (satirlar.some((v) => v.n === secili)) agSecili = secili;
+    }
+    for (const veri of satirlar) {
+      const el = agSatiri(veri);
+      const eski = agListe.get(veri.n)?.el;
+      eski ? eski.replaceWith(el) : kutu.append(el);
+      agListe.set(veri.n, { veri, el });
+    }
+    if (sonda) kutu.scrollTop = kutu.scrollHeight;
+    if (agSecili && satirlar.some((v) => v.n === agSecili)) yolla("ag-ayrinti", agSecili);
+    agOzet();
+  },
+  agAyrinti({ n, basliklar, govde, yanit, icerik }) {
+    const v = agListe.get(n)?.veri;
+    if (!v || n !== agSecili) return;
+    const dugme = (yazi, is) => {
+      const el = kur("button", "ikincil", yazi);
+      el.addEventListener("click", () => yolla("ag-yap", is, n));
+      return el;
+    };
+    const genel = [
+      ["Durum", v.engel ? "Engelleyici durdurdu" : v.hata || v.durum || (v.sure == null ? "Bekleniyor" : "Bilinmiyor")],
+      ["Yöntem", v.yontem || "Bilinmiyor"], ["İçerik türü", icerik], ["Boyut", v.onbellek ? "Önbellekten geldi" : boyut(v.bayt)], ["Süre", sure(v.sure)],
+      ["Gittiği yer", v.alan + (v.ucuncu ? " (başka site)" : " (bu site)")],
+    ];
+    const bolum = (baslik, icerik) => (icerik ? [kur("h2", "", baslik), icerik] : []);
+    const kutu = $("ag-ayrinti");
+    kutu.replaceChildren(
+      kur("div", "adres", v.adres),
+      kur("div", "satir", dugme("API istemcisinde aç", "api"), dugme("cURL kopyala", "curl"), dugme("Adresi kopyala", "adres")),
+      ...bolum("Genel", ciftler(genel.filter(([, deger]) => deger).map(([ad, deger]) => `${ad}: ${deger}`).join("\n"))),
+      ...bolum("Yanıt başlıkları", yanit && ciftler(yanit)),
+      ...bolum("İstek başlıkları", basliklar && ciftler(basliklar)),
+      ...bolum("Gönderilen gövde", govde && kur("pre", "", govde)),
+      ...(v.onceki ? [kur("p", "soluk", "Bu istek izleyici açılmadan önce gitti. Başlıklarını görmek için sayfayı yenile.")] : []),
+    );
+    kutu.hidden = false;
   },
   notlar(metin) {
     $("panel-not").value = metin;
@@ -382,6 +698,6 @@ window.tuy = {
 };
 
 if (mac) $("yanit-durumu").textContent = "Yanıt burada görünecek. Göndermek için ⌘Enter.";
-for (const [id, kisayol] of [["geri", mac ? "⌘[" : "Alt+Sol"], ["ileri", mac ? "⌘]" : "Alt+Sağ"], ["yenile", tus("Ctrl+R")], ["yildiz", tus("Ctrl+D")], ["ram", tus("Ctrl+M")]]) $(id).title += ` (${kisayol})`;
+for (const [id, kisayol] of [["geri", mac ? "⌘[" : "Alt+Sol"], ["ileri", mac ? "⌘]" : "Alt+Sağ"], ["yenile", tus("Ctrl+R")], ["yildiz", tus("Ctrl+D")], ["ram", tus("Ctrl+M")], ["ag-yenile", tus("Ctrl+R")]]) $(id).title += ` (${kisayol})`;
 yolla("hazir");
 olc();

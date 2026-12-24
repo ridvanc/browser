@@ -8,8 +8,10 @@ mod http;
 mod keys;
 #[cfg(target_os = "macos")]
 mod menu;
+mod net;
 mod page;
 mod system;
+mod tap;
 
 use crate::address::{self, Input};
 use crate::curl::{self, Request};
@@ -71,6 +73,12 @@ pub enum Event {
     Capture(u64, String),
     CaptureReady(u64),
     Captured,
+    /// İzlenen sekmenin ağ olayı
+    Net(u64, net::Seen),
+    /// Sayfanın kendi ağ kaydı; `true`: izleyici yeni açıldı
+    NetPast(u64, bool, String),
+    /// Biriken ağ satırlarını arayüze yolla
+    NetShow,
     /// Sitenin çerezleri silindi, sıra sayfanın depolarında
     CookiesCleared(u64),
     #[allow(dead_code)] // yalnızca macOS
@@ -103,6 +111,14 @@ pub struct Tab {
     scroll: u32,
     /// Yükleme bitince dönülecek yer
     return_to: u32,
+    /// Ağ izleyici açıkken bu sekmenin istekleri
+    net: Option<net::Log>,
+}
+
+impl Tab {
+    pub fn is_watched(&self) -> bool {
+        self.net.is_some()
+    }
 }
 
 struct Desk {
@@ -137,6 +153,12 @@ struct Desk {
     /// Sayfaların art arda açtığı sekmeler: (saniye, adet)
     burst: (u64, u32),
     capturing: bool,
+    /// Alttaki çekmecede açık olan bölüm: "", "ag"
+    drawer: String,
+    /// Ağ listesi arayüze gönderilmek üzere
+    net_waiting: bool,
+    /// Sayfa değişince eski istekler silinmesin
+    net_keep: bool,
     last_tick: Instant,
     quit: bool,
     closed_down: bool,
@@ -239,6 +261,8 @@ pub fn run(arguments: &[String], private: bool) {
     desk.arguments(&requests);
 
     events.run(move |event, _, flow| {
+        // Ağ olayları ekranın geri kalanını değiştirmez, yüzlercesi art arda gelebilir
+        let quiet = matches!(event, Native::UserEvent(Event::Net(..) | Event::NetPast(..) | Event::NetShow));
         match event {
             Native::NewEvents(StartCause::ResumeTimeReached { .. }) => desk.tick(),
             Native::UserEvent(event) => desk.handle(event),
@@ -249,7 +273,9 @@ pub fn run(arguments: &[String], private: bool) {
             Native::LoopDestroyed => desk.close_down(),
             _ => {}
         }
-        desk.push();
+        if !quiet {
+            desk.push();
+        }
         if desk.quit {
             desk.close_down();
             *flow = ControlFlow::Exit;
@@ -382,6 +408,9 @@ impl Desk {
             find: String::new(),
             burst: (0, 0),
             capturing: false,
+            drawer: String::new(),
+            net_waiting: false,
+            net_keep: false,
             last_tick: Instant::now() - Duration::from_secs(8),
             quit: false,
             closed_down: false,
@@ -437,6 +466,7 @@ impl Desk {
             width: 0.0,
             scroll: 0,
             return_to: 0,
+            net: None,
         };
         let at = self.tabs.iter().position(|t| t.id == opener).map(|i| i + 1).unwrap_or(self.tabs.len());
         self.tabs.insert(at, tab);
@@ -460,6 +490,7 @@ impl Desk {
         self.active = id;
         self.find.clear();
         self.wake(id);
+        self.watch_net();
         self.place();
         self.focus();
         if self.current().is_some_and(|t| t.url.is_empty()) {
@@ -495,6 +526,11 @@ impl Desk {
             self.wait_for_server(id, port);
             return;
         }
+        if self.drawer == "ag" && id == self.active {
+            let tab = &mut self.tabs[at];
+            tab.net = Some(net::Log::new(&tab.url));
+        }
+        let tab = &self.tabs[at];
         match self.host.open(&self.window, &self.proxy, tab, &self.settings, bounds) {
             Ok(page) => {
                 let tab = &mut self.tabs[at];
@@ -538,6 +574,7 @@ impl Desk {
             }
             (None, None) => self.wake(id),
         }
+        self.show_net();
         self.place();
         if id == self.active {
             self.focus();
@@ -827,6 +864,19 @@ impl Desk {
                 let _ = sender.send(self.state());
             }
             Event::Source(url, text) => self.show_text(&url, &text),
+            Event::Net(id, seen) => {
+                if let Some(log) = self.tab(id).and_then(|t| t.net.as_mut()) {
+                    log.see(seen);
+                    self.show_net();
+                }
+            }
+            Event::NetPast(id, first, answer) => {
+                if let Some(log) = self.tab(id).and_then(|t| t.net.as_mut()) {
+                    log.fill(&answer, first);
+                    self.show_net();
+                }
+            }
+            Event::NetShow => self.send_net(),
             Event::CookiesCleared(id) => self.clear_storage(id),
             Event::Capture(id, size) => self.capture(id, &size),
             Event::CaptureReady(id) => self.capture_now(id, (0.0, 0.0)),
@@ -850,7 +900,7 @@ impl Desk {
     }
 
     fn loading(&mut self, id: u64, finished: bool, url: &str) {
-        let private = self.private;
+        let (private, keep) = (self.private, self.net_keep);
         let Some(tab) = self.tab(id) else { return };
         let Some(page) = &tab.page else { return };
         tab.loading = !finished;
@@ -864,6 +914,9 @@ impl Desk {
             }
             self.soon(1200);
             return;
+        }
+        if let Some(log) = tab.net.as_mut().filter(|_| !keep && !url.is_empty() && url != "about:blank") {
+            log.navigated(url);
         }
         tab.dirty = false;
         if url.is_empty() || url == "about:blank" {
@@ -991,6 +1044,17 @@ impl Desk {
                 self.find = text(1);
                 self.find_again(flag(2));
             }
+            "cekmece" => {
+                self.drawer = text(1);
+                self.watch_net();
+            }
+            "ag-ayrinti" => {
+                if let Some(details) = self.net().and_then(|log| log.details(number(1) as u64)) {
+                    self.tell_ui("agAyrinti", &details);
+                }
+            }
+            "ag-yap" => self.net_action(&text(1), number(2) as u64),
+            "ag-tut" => self.net_keep = flag(1),
             "not-yaz" => store::save(&self.paths.notes(), &format!("{}\n", text(1))),
             "dis" => {
                 // Yalnızca az önce sorulan adres açılabilir
@@ -1017,6 +1081,97 @@ impl Desk {
             Input::Empty => self.focus(),
             Input::Url(url) => self.load(self.active, &url),
             Input::Command(command) => self.run(&command),
+        }
+    }
+
+    // --- Ağ izleyici ---
+
+    fn net(&self) -> Option<&net::Log> {
+        self.current().and_then(|t| t.net.as_ref())
+    }
+
+    /// Çekmece ya da etkin sekme değişti: izleyiciyi açar, kapanınca kayıtların hepsini siler.
+    fn watch_net(&mut self) {
+        if self.drawer != "ag" {
+            for tab in self.tabs.iter_mut().filter(|t| t.net.is_some()) {
+                tab.net = None;
+                if let Some(page) = &mut tab.page {
+                    page.watch_net(false);
+                }
+            }
+            return;
+        }
+        let active = self.active;
+        let proxy = self.proxy.clone();
+        let Some(tab) = self.tab(active) else { return };
+        match (&mut tab.net, &mut tab.page) {
+            (Some(log), _) => log.resend(),
+            (None, Some(page)) => {
+                tab.net = Some(net::Log::new(&tab.url));
+                page.watch_net(true);
+                page.ask(net::PAST, move |answer| {
+                    let _ = proxy.send_event(Event::NetPast(active, true, answer));
+                });
+            }
+            (None, None) => {}
+        }
+        self.show_net();
+    }
+
+    /// Olaylar art arda gelir: arayüze saniyede en çok dört kez gidilir.
+    fn show_net(&mut self) {
+        if self.drawer != "ag" || std::mem::replace(&mut self.net_waiting, true) {
+            return;
+        }
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(250));
+            let _ = proxy.send_event(Event::NetShow);
+        });
+    }
+
+    fn send_net(&mut self) {
+        self.net_waiting = false;
+        let (active, proxy) = (self.active, self.proxy.clone());
+        let Some(tab) = self.tab(active) else { return };
+        let Some(log) = &mut tab.net else {
+            self.tell_ui("ag", &json!({ "bastan": true, "satirlar": [] }));
+            return;
+        };
+        if let (true, Some(page)) = (log.is_missing_sizes(), &tab.page) {
+            page.ask(net::PAST, move |answer| {
+                let _ = proxy.send_event(Event::NetPast(active, false, answer));
+            });
+        }
+        if let Some(changes) = log.changes() {
+            self.tell_ui("ag", &changes);
+        }
+    }
+
+    fn net_action(&mut self, action: &str, n: u64) {
+        if action == "temizle" {
+            let id = self.active;
+            if let Some(log) = self.tab(id).and_then(|t| t.net.as_mut()) {
+                log.clear();
+            }
+            self.show_net();
+            return;
+        }
+        let Some(request) = self.net().and_then(|log| log.request(n)) else { return };
+        match action {
+            "adres" => {
+                self.copy(&request.url);
+                self.note("Adres panoya kopyalandı", 3);
+            }
+            "curl" => {
+                self.copy(&curl::format(&request));
+                self.note("cURL komutu panoya kopyalandı (çerezler eklenmedi)", 4);
+            }
+            "api" => {
+                self.run("api");
+                self.fill_request(&request);
+            }
+            _ => {}
         }
     }
 
@@ -1153,6 +1308,7 @@ impl Desk {
                     }
                 }
             }
+            "ag" => self.tell_ui("cekmece", &json!("ag")),
             "izle" => self.watch(argument),
             "ekran" => {
                 if let Some(page) = self.current_page() {
@@ -1465,6 +1621,8 @@ impl Desk {
             "ileri": tab.page.as_ref().is_some_and(|p| p.view.can_go_forward().unwrap_or(false)),
             "yer_imi": self.bookmarks.iter().any(|b| b.url == tab.url),
             "gizli": self.private,
+            "ayar": { "js": tab.js, "engelleyici": tab.blocker && self.settings.blocker, "mobil": tab.mobile, "gece": tab.night, "uyanik": tab.keep_awake },
+            "genislik": tab.width,
             "yan": self.side,
             "ram": used,
             "ram_sinif": level,
@@ -1513,6 +1671,8 @@ impl Desk {
             "ram_mb": self.total_mb(),
             "surecler": self.ram.iter().map(|(name, kb)| json!([name, kb / 1024])).collect::<Vec<_>>(),
             "sekmeler": tabs,
+            "cekmece": self.drawer,
+            "ag": self.net().map(|log| log.all()),
         })
         .to_string()
     }
@@ -1528,9 +1688,7 @@ fn night(on: bool) -> String {
 
 /// Yardım metni, bu arayüzde olmayan komutlar çıkarılmış ve macOS'te ⌘ tuşlarıyla.
 fn help(mac: bool) -> String {
-    let missing = |line: &str| MISSING.iter().any(|name| line.trim_start().starts_with(&format!(">{name} ")));
-    let text: Vec<&str> = HELP.lines().filter(|line| !missing(line)).collect();
-    let text = text.join("\n");
+    let text = catalog::without(HELP, MISSING);
     if !mac {
         return text;
     }

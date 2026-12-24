@@ -1,5 +1,6 @@
 //! Tek bir web sayfasının görünümü: kurulumu, sayfadan gelen olaylar ve motora özel ayarlar.
 
+use super::tap::Tap;
 use super::{Event, Tab};
 use crate::address;
 use crate::store::Settings;
@@ -24,6 +25,7 @@ pub struct Page {
     pub shown: bool,
     #[allow(dead_code)]
     blocker: Rc<Cell<bool>>,
+    tap: Tap,
     #[cfg(target_os = "macos")]
     _delegate: objc2::rc::Retained<mac::Delegate>,
 }
@@ -146,21 +148,25 @@ impl Host {
         #[cfg(not(target_os = "linux"))]
         let view = builder.build_as_child(window)?;
 
+        let mut tap = Tap::new(id, proxy);
         #[cfg(windows)]
-        if let Err(error) = win::prepare(&view, id, proxy, &blocker, &domains) {
+        if let Err(error) = win::prepare(&view, id, proxy, &blocker, &domains, tap.sender()) {
             let _ = proxy.send_event(Event::Note(format!("WebView2 ayarlanamadı: {error}"), 8));
         }
         #[cfg(target_os = "macos")]
         let _delegate = {
             let _ = domains;
             mac::set_rules(&view, blocker.get());
-            mac::Delegate::attach(&view, id, proxy.clone())
+            mac::Delegate::attach(&view, id, proxy.clone(), tap.sender())
         };
 
+        // İlk istek de listeye girsin
+        tap.set(&view, tab.is_watched());
         let page = Page {
             view,
             shown: true,
             blocker,
+            tap,
             #[cfg(target_os = "macos")]
             _delegate,
         };
@@ -213,6 +219,16 @@ impl Page {
         }
         let _ = everything;
         let _ = self.view.reload();
+    }
+
+    /// Ağ olaylarını (`Event::Net`) açar ya da kapatır.
+    pub fn watch_net(&mut self, on: bool) {
+        self.tap.set(&self.view, on);
+    }
+
+    /// Betiği çalıştırır, sonucunu JSON metni olarak verir.
+    pub fn ask(&self, script: &str, done: impl Fn(String) + Send + 'static) {
+        let _ = self.view.evaluate_script_with_callback(script, done);
     }
 
     /// Ses çalan sekme uyutulmaz.
@@ -298,6 +314,7 @@ pub fn free_name(dir: &std::path::Path, name: &str) -> PathBuf {
 pub mod win {
     use super::*;
     use crate::blocker;
+    use crate::desk::net::Seen;
     use crate::desk::{keys, system};
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
@@ -344,7 +361,7 @@ pub mod win {
         unsafe { view.controller().add_AcceleratorKeyPressed(&handler, &mut token) }
     }
 
-    pub fn prepare(view: &WebView, id: u64, proxy: &EventLoopProxy<Event>, blocker: &Rc<Cell<bool>>, domains: &Rc<Vec<String>>) -> windows::core::Result<()> {
+    pub fn prepare(view: &WebView, id: u64, proxy: &EventLoopProxy<Event>, blocker: &Rc<Cell<bool>>, domains: &Rc<Vec<String>>, seen: Rc<dyn Fn(Seen)>) -> windows::core::Result<()> {
         catch_keys(view, proxy)?;
         let core = view.webview();
         let mut token = 0i64;
@@ -382,6 +399,7 @@ pub mod win {
                 if blocker.get() && third_party && context != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && blocker::blocks(&domains, host) {
                     let response = environment.CreateWebResourceResponse(None, 403, w!("Engellendi"), w!(""))?;
                     args.SetResponse(&response)?;
+                    seen(Seen::Blocked { url: uri });
                 }
             }
             Ok(())
@@ -487,6 +505,7 @@ pub mod win {
 #[cfg(target_os = "macos")]
 pub mod mac {
     use super::*;
+    use crate::desk::net::Seen;
     use block2::{DynBlock, RcBlock};
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
@@ -607,6 +626,7 @@ pub mod mac {
     pub struct Inside {
         id: u64,
         proxy: EventLoopProxy<Event>,
+        seen: Rc<dyn Fn(Seen)>,
         /// wry'ın kendi temsilcisi: burada karşılanmayan her çağrı ona gider
         inner: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
     }
@@ -630,6 +650,13 @@ pub mod mac {
             #[unsafe(method(forwardingTargetForSelector:))]
             fn forward(&self, _selector: Sel) -> *mut AnyObject {
                 Retained::as_ptr(&self.ivars().inner).cast_mut().cast()
+            }
+
+            /// Kural listesine takılan istek; motor yoksa hiç çağırmaz.
+            #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
+            fn blocked(&self, _view: &WKWebView, _list: &NSString, _action: &AnyObject, url: &NSURL) {
+                let url = url.absoluteString().map(|url| url.to_string()).unwrap_or_default();
+                (self.ivars().seen)(Seen::Blocked { url });
             }
         }
 
@@ -674,11 +701,11 @@ pub mod mac {
 
     impl Delegate {
         /// wry'ın temsilcisinin önüne geçer: hata ve sertifika olayları wry'da yoktur.
-        pub fn attach(view: &WebView, id: u64, proxy: EventLoopProxy<Event>) -> Retained<Delegate> {
+        pub fn attach(view: &WebView, id: u64, proxy: EventLoopProxy<Event>, seen: Rc<dyn Fn(Seen)>) -> Retained<Delegate> {
             let mtm = MainThreadMarker::new().expect("arayüz ana iş parçacığında çalışır");
             let web = view.webview();
             let inner = unsafe { web.navigationDelegate() }.expect("wry temsilcisini kurmuş olmalı");
-            let this = Delegate::alloc(mtm).set_ivars(Inside { id, proxy, inner });
+            let this = Delegate::alloc(mtm).set_ivars(Inside { id, proxy, seen, inner });
             let this: Retained<Delegate> = unsafe { msg_send![super(this), init] };
             unsafe { web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*this))) };
             this

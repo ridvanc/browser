@@ -17,6 +17,7 @@ pub const KEYS: &[(bool, bool, &str, &str)] = &[
     (true, true, "m", "genislik-dongu"),
     (true, false, "e", "api"),
     (true, false, "j", "not"),
+    (true, true, "e", "ag"),
     (true, false, "b", "yan"),
     (true, false, "m", "ram"),
     (true, true, "i", "gelistirici"),

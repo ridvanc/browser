@@ -14,12 +14,14 @@
   <button id="yenile" data-simge="yenile" title="Yenile"></button>
   <div id="kutu">
     <span id="kilit"></span>
-    <input id="adres" spellcheck="false" autocomplete="off" placeholder="Adres, arama, :3000 ya da &gt;komut">
+    <div id="adres-kutusu">
+      <input id="adres" spellcheck="false" autocomplete="off" placeholder="Adres, arama, :3000 ya da &gt;komut">
+      <span id="adres-gosterim"></span>
+    </div>
     <button id="yildiz" data-simge="yildiz" title="Yer imi"></button>
     <i id="ilerleme" hidden></i>
   </div>
   <nav id="sekmeler"></nav>
-  <button id="ram" title="RAM dökümü">… MB</button>
   <button id="menu" data-simge="menu" title="Menü"></button>
 </header>
 <ul id="oneriler" hidden></ul>
@@ -28,19 +30,18 @@
     <div id="bos" class="ekran" hidden>
       <div class="orta-sutun">
         <div class="marka"><!--SIMGE--><div><h1>Tüy</h1><p class="soluk" id="altyazi"></p></div></div>
+        <div id="araclar"></div>
         <div id="sunucu-bolumu" hidden><h2>Çalışan sunucular</h2><div id="sunucular" class="kartlar"></div></div>
         <div id="imler-bolumu" hidden><h2>Yer imleri</h2><div id="imler" class="kartlar"></div></div>
-        <div id="ziyaret-bolumu" hidden><h2>Son ziyaretler</h2><div id="ziyaretler" class="kartlar"></div></div>
-        <h2>İş gören kısayollar</h2>
-        <div id="ipuclari"></div>
+        <div id="ziyaret-bolumu" hidden><h2>Son ziyaretler</h2><div id="ziyaretler" class="liste"></div></div>
       </div>
     </div>
     <div id="api" class="ekran" hidden>
-      <div class="satir">
+      <div class="satir istek-satiri">
         <select id="yontem"><option>GET<option>POST<option>PUT<option>PATCH<option>DELETE<option>HEAD<option>OPTIONS</select>
         <input id="istek-adresi" spellcheck="false" autocomplete="off" placeholder=":3000/api ya da https://… (cURL komutu da yapıştırabilirsin)">
         <button id="gonder" class="birincil">Gönder</button>
-        <button id="curl">cURL kopyala</button>
+        <button id="curl" class="ikincil">cURL kopyala</button>
       </div>
       <div class="iki">
         <div class="sutun">
@@ -57,7 +58,7 @@
       </div>
     </div>
     <div id="hata" class="ekran" hidden>
-      <div class="orta-sutun dar"><h1></h1><p class="soluk"></p><p><code></code></p><button id="yeniden" class="birincil">Yeniden dene</button></div>
+      <div class="orta-sutun dar"><span class="hata-simgesi" data-simge="uyari"></span><h1></h1><p class="soluk"></p><p><code></code></p><button id="yeniden" class="birincil">Yeniden dene</button></div>
     </div>
     <div id="metin" class="ekran" hidden><pre tabindex="0"></pre></div>
   </section>
@@ -68,6 +69,29 @@
     <textarea id="panel-not" hidden spellcheck="false" placeholder="Kendiliğinden kaydedilir"></textarea>
   </aside>
 </main>
+<section id="cekmece" hidden>
+  <div id="tutamak" title="Sürükleyerek boyutlandır"></div>
+  <div id="bolum-ag" class="bolum" hidden>
+    <div class="arac-satiri">
+      <label class="suz"><input id="ag-suz" spellcheck="false" autocomplete="off" placeholder="Süz: adres, yöntem, 404"></label>
+      <div id="ag-turler" class="secenekler"></div>
+      <button id="ag-ucuncu" class="gecis" title="Yalnızca başka sitelere giden istekler">Başka site</button>
+      <span class="bosluk"></span>
+      <button id="ag-tut" class="gecis" title="Sayfa değişince önceki istekler listede kalsın">Kaydı koru</button>
+      <button id="ag-yenile" data-simge="yenile" title="Sayfayı yenile"></button>
+      <button id="ag-temizle" data-simge="cop" title="Listeyi temizle"></button>
+      <button data-kapat data-simge="kapat" title="Kapat (Esc)"></button>
+    </div>
+    <div class="ag-govde">
+      <div class="ag-liste">
+        <div class="ag-satir ag-bas"><span>Durum</span><span>Yöntem</span><span>Ad</span><span>Alan adı</span><span>Tür</span><span>Boyut</span><span>Süre</span></div>
+        <div id="ag-satirlar" tabindex="0"></div>
+        <div id="ag-ozet"></div>
+      </div>
+      <div id="ag-ayrinti" hidden></div>
+    </div>
+  </div>
+</section>
 <footer id="alt">
   <div id="sor" hidden><span></span><button class="birincil" id="sor-ac">Aç</button><button id="sor-kapat">Vazgeç</button></div>
   <div id="bul" hidden>
@@ -77,6 +101,15 @@
     <button id="bul-kapat" data-simge="kapat" title="Kapat (Esc)"></button>
   </div>
   <div id="bildirim" hidden></div>
+  <nav id="cubuk">
+    <div id="cubuk-sol"></div>
+    <span id="ileti"></span>
+    <div id="cubuk-sag">
+      <div id="genislikler" class="secenekler" title="Sayfa genişliği"></div>
+      <span id="gecisler"></span>
+      <button id="ram" title="RAM dökümü">… MB</button>
+    </div>
+  </nav>
 </footer>
 <script>/*BETIK*/</script>
 </body>

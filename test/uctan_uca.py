@@ -23,6 +23,8 @@ SAYFALAR = {
     "/cerez": "<title>.</title><script>document.title=(document.cookie+(localStorage.x||''))||'temiz';document.cookie='a=1;max-age=999';localStorage.x='2'</script>",
     "/dugme": "<title>Dugme</title><button autofocus onclick=\"window.open('/pencere','p','width=300,height=200')\">aç</button>",
     "/pencere": "<title>P</title><script>opener.document.title='acan bulundu';window.close()</script>",
+    "/ag": "<title>Ag</title><script>(async()=>{for(const [y,a] of [['/api'],['/gonder',{method:'POST',body:'ad=1',headers:{'X-Deneme':'1'}}],['/olmayan'],['/yonlen']])"
+           "await fetch(y,a);await new Promise(t=>{const s=document.createElement('script');s.src='http://127.0.0.1:{b}/x.js';s.onload=t;document.head.append(s)});document.title='Ag bitti'})()</script>",
     "/bag": "<title>Bag</title><a id=a href='/uzun' target=_blank>aç</a><script>a.focus()</script>",
 }
 istekler = []
@@ -41,6 +43,15 @@ class Yanit(http.server.BaseHTTPRequestHandler):
             govde = ""
         elif yol == "/spa/ikinci":
             govde = "<title>Spa</title>"
+        elif yol == "/gonder":
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            govde = "alindi"
+        elif yol == "/yonlen":
+            self.send_response(302)
+            self.send_header("Location", "/api")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if govde is None:
             self.send_error(404)
             return
@@ -62,6 +73,8 @@ class Yanit(http.server.BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", "oturum=1; Domain=site.localhost; Path=/; HttpOnly; Max-Age=999")
         self.end_headers()
         self.wfile.write(veri)
+
+    do_POST = do_GET
 
     def log_message(self, *_):
         pass
@@ -102,6 +115,11 @@ def durum():
 def etkin():
     d = durum()
     return next((s for s in d["sekmeler"] if s["etkin"]), {}) if d else {}
+
+
+def ag(son):
+    """Ağ izleyicide adresi `son` ile biten istekler, geliş sırasıyla."""
+    return [s for s in (durum() or {}).get("ag") or [] if s["adres"].endswith(son)]
 
 
 def bekle(ad, kosul, sure=15):
@@ -195,6 +213,28 @@ try:
         bekle("engelleyici listedeki adresi durduruyor", lambda: etkin()["baslik"] == "engellendi")
         tuy(">engelleyici")
         bekle("engelleyici sekmede kapatılabiliyor", lambda: etkin()["baslik"] == "gecti")
+
+    tuy(kok + "/ag")
+    bekle("istek yollayan sayfa bitti", lambda: etkin()["baslik"] == "Ag bitti")
+    tuy(">ag")
+    bekle("ağ izleyici açılmadan önce giden istekleri buluyor", lambda: ag("/gonder")[0]["onceki"] and ag("/x.js")[0]["ucuncu"])
+    tuy(">yenile")
+    bekle("ağ izleyici: sayfa ve durumu", lambda: [(s["durum"], s["tur"], s["yontem"]) for s in ag("/ag")] == [(200, "belge", "GET")])
+    bekle("ağ izleyici: gönderilen istek", lambda: [(s["durum"], s["tur"], s["yontem"]) for s in ag("/gonder")] == [(200, "veri", "POST")])
+    bekle("ağ izleyici: istek ve yanıt başlıkları", lambda: min(ag("/gonder")[0]["basliklar"]) > 0)
+    bekle("ağ izleyici: bulunamayan adres", lambda: [s["durum"] for s in ag("/olmayan")] == [404])
+    bekle("ağ izleyici: yönlendirme iki satır", lambda: [s["durum"] for s in ag("/yonlen")] == [302] and [s["durum"] for s in ag("/api")] == [200, 200])
+    bekle("ağ izleyici: başka siteye giden istek", lambda: ag("/x.js")[0]["ucuncu"] and not ag("/api")[0]["ucuncu"])
+    bekle("ağ izleyici: süre ve boyut", lambda: all(s["sure"] is not None for s in durum()["ag"]) and ag("/api")[0]["bayt"] >= 30)
+    print("       ağ:", json.dumps([[s["durum"], s["yontem"], s["adres"][-12:], s["tur"], s["bayt"], s["sure"], s["basliklar"], s["govde"]] for s in durum()["ag"]], ensure_ascii=False))
+    time.sleep(1)
+    resim("8-ag")
+    if SISTEM != "Linux":
+        tuy(kok.replace("localhost", "127.0.0.1") + "/reklam")
+        bekle("ağ izleyici: engellenen istek", lambda: [s["engel"] for s in ag("/x.js")] == [True])
+        tuy(">kapat")
+    tuy(">ag")
+    bekle("ağ izleyici kapanınca kayıt tutmuyor", lambda: durum()["cekmece"] == "" and durum()["ag"] is None)
 
     tuy(kok + "/dis")
     bekle("izin verilmeyen dış adres sayfayı bozmuyor", lambda: etkin()["baslik"] == "Dis")

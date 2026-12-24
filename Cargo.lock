@@ -2471,6 +2471,7 @@ dependencies = [
  "serde_json",
  "tao",
  "ureq",
+ "webkit2gtk",
  "webview2-com",
  "windows",
  "winresource",

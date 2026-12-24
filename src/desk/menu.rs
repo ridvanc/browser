@@ -30,6 +30,7 @@ const VIEW: &[(&str, &str, &str)] = &[
 const TOOLS: &[(&str, &str, &str)] = &[
     ("API İstemcisi", "api", "Cmd+E"),
     ("Not Defteri", "not", "Cmd+J"),
+    ("Ağ İzleyici", "ag", "Cmd+Shift+E"),
     ("RAM Dökümü", "ram", "Cmd+Alt+M"),
     ("Geliştirici Araçları", "gelistirici", "Cmd+Alt+I"),
     ("Sayfa Kaynağı", "kaynak", "Cmd+U"),

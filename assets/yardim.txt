@@ -3,6 +3,7 @@ Adres çubuğuna > ile başlayarak yaz (Ctrl+K).
 
 İŞ GÖRENLER
   >api            API istemcisi (Ctrl+E). cURL yapıştır, cURL kopyala
+  >ag             Ağ izleyici (Ctrl+Shift+E): sitenin yolladığı istekler
   >not            Not defteri (Ctrl+J), kendiliğinden kaydedilir
   >izle ~/proje   Dosya değişince bu sekmeyi yenile
   >oku            Okuma görünümü

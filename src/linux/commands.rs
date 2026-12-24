@@ -3,7 +3,7 @@
 use super::app::App;
 use super::ffi::*;
 use super::{api, ui, web};
-use crate::{address, tools};
+use crate::{address, catalog, tools};
 
 const HELP: &str = include_str!("../../assets/yardim.txt");
 
@@ -84,6 +84,7 @@ pub fn run(app: &App, command: &str) {
         }
         "indirilenler" => open_path(app, &web::download_dir()),
         "yardim" | "" => help(app),
+        _ if catalog::NOT_ON_GTK.contains(&name) => ui::status(app, "Bu komut şimdilik yalnızca Windows ve macOS sürümünde var", 5),
         _ => tool(app, name, argument),
     }
 }
@@ -183,8 +184,9 @@ fn open_path(app: &App, path: &std::path::Path) {
 }
 
 fn help(app: &App) {
+    let help = catalog::without(HELP, catalog::NOT_ON_GTK);
     let id = app.open("about:blank", true);
     if let Some(tab) = app.tab(id) {
-        unsafe { webkit_web_view_load_plain_text(tab.view, c(HELP).as_ptr()) };
+        unsafe { webkit_web_view_load_plain_text(tab.view, c(&help).as_ptr()) };
     }
 }
