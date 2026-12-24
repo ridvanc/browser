@@ -252,7 +252,7 @@ pub fn download_dir() -> PathBuf {
 }
 
 /// İndirilen dosyanın, var olanın üstüne yazmayan yolu.
-fn free_path(url: &str, suggested: &std::path::Path) -> PathBuf {
+pub fn free_path(url: &str, suggested: &std::path::Path) -> PathBuf {
     let from_url = address::decode(url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or(""));
     let name = suggested.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(from_url);
     free_name(&download_dir(), &name)

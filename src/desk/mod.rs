@@ -330,6 +330,11 @@ impl Desk {
             // Arayüz kendi belgesinden başka yere gidemez
             .with_navigation_handler(|url| url.starts_with("tuy://") || url.starts_with("http://tuy.arayuz/"))
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+            // Linux'ta indirme işleyicileri ortaktır ve ilk eklenen kazanır: wry'nin varsayılanı klasörü değiştirmez
+            .with_download_started_handler(|url, path| {
+                *path = page::free_path(&url, path);
+                true
+            })
             .with_ipc_handler(move |request| {
                 let _ = post.send_event(Event::Ui(request.body().clone()));
             })

@@ -19,22 +19,38 @@ SAYFALAR = {
     "/spa": "<title>Spa</title><script>setTimeout(()=>history.pushState({},'','/spa/ikinci'),300)</script>",
     "/reklam": "<title>...</title><script src='http://reklam.localhost:{b}/x.js'></script><script>document.title=window.reklam?'gecti':'engellendi'</script>",
     "/dis": "<title>Dis</title><script>setTimeout(()=>location='calc:1',200)</script>",
-    "/dosya": "",
+    "/js": "<title>js yok</title><script>document.title='js var'</script>",
+    "/cerez": "<title>.</title><script>document.title=(document.cookie+(localStorage.x||''))||'temiz';document.cookie='a=1;max-age=999';localStorage.x='2'</script>",
+    "/dugme": "<title>Dugme</title><button autofocus onclick=\"window.open('/pencere','p','width=300,height=200')\">aç</button>",
+    "/pencere": "<title>P</title><script>opener.document.title='acan bulundu';window.close()</script>",
+    "/bag": "<title>Bag</title><a id=a href='/uzun' target=_blank>aç</a><script>a.focus()</script>",
 }
+istekler = []
 
 
 class Yanit(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         yol = self.path.split("?")[0]
+        istekler.append(yol)
         tur, govde = "text/html; charset=utf-8", SAYFALAR.get(yol)
         if yol == "/x.js":
             tur, govde = "text/javascript", "window.reklam=1"
         elif yol == "/api":
             tur, govde = "application/json", json.dumps({"ad": "tüy", "liste": [1, {"a": None}]})
+        elif yol == "/dosya.bin":
+            govde = ""
         elif yol == "/spa/ikinci":
             govde = "<title>Spa</title>"
         if govde is None:
             self.send_error(404)
+            return
+        if yol == "/dosya.bin":
+            self.send_response(200)
+            self.send_header("Content-Disposition", "attachment; filename=deneme.bin")
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", "5000")
+            self.end_headers()
+            self.wfile.write(b"x" * 5000)
             return
         veri = govde.replace("{b}", str(self.server.server_port)).encode()
         self.send_response(200)
@@ -134,6 +150,13 @@ def yaz(metin):
     return subprocess.run(komut).returncode == 0
 
 
+def enter():
+    if SISTEM == "Windows":
+        return yaz("~")
+    komut = ["osascript", "-e", 'tell application "System Events" to key code 36'] if SISTEM == "Darwin" else ["xdotool", "key", "Return"]
+    return subprocess.run(komut, capture_output=True).returncode == 0
+
+
 ana = sunucu()
 kok = f"http://localhost:{ana.server_port}"
 baslangic = time.time()
@@ -184,6 +207,51 @@ try:
     else:
         print("ATLANDI klavye denemeleri (tuş gönderilemiyor)")
 
+    tuy(kok + "/js")
+    bekle("sayfa betiği çalışıyor", lambda: etkin()["baslik"] == "js var")
+    tuy(">js")
+    bekle("JavaScript sekmede kapatılabiliyor", lambda: etkin()["baslik"] == "js yok")
+    tuy(">kapat")
+
+    tuy(kok + "/cerez")
+    bekle("çerez denemesi temiz başlıyor", lambda: etkin()["baslik"] == "temiz")
+    tuy(">yenile")
+    bekle("çerez ve depo kalıcı", lambda: etkin()["baslik"] == "a=12")
+    tuy(">temizle")
+    bekle("site verisi siliniyor", lambda: etkin()["baslik"] == "temiz")
+
+    tuy(">kaynak")
+    bekle("sayfa kaynağı ayrı sekmede", lambda: etkin()["adres"] == "tuy:metin" and etkin()["baslik"].endswith("/cerez"))
+    tuy(">kapat")
+
+    izlenen = os.path.join(ev, "proje")
+    os.makedirs(izlenen)
+    tuy(kok + "/")
+    bekle("izlenecek sayfa açık", lambda: etkin()["baslik"] == "Ana")
+    tuy(">izle " + izlenen)
+    time.sleep(1.5)
+    once = istekler.count("/")
+    open(os.path.join(izlenen, "a.css"), "w").write("a{}")
+    bekle("izlenen klasör değişince sayfa yenileniyor", lambda: istekler.count("/") > once)
+    tuy(">izle")
+    tuy(">kapat")
+
+    tuy(kok + "/dugme")
+    bekle("düğmeli sayfa açılıyor", lambda: etkin()["baslik"] == "Dugme")
+    time.sleep(1)
+    if enter():
+        if SISTEM != "Linux":  # wry Linux'ta pencerenin boyutunu bildirmez, sekme olur
+            bekle("açılır pencere kendisini açan sayfaya ulaşıyor", lambda: etkin()["baslik"] == "acan bulundu", 8)
+        tuy(">kapat")
+        tuy(kok + "/bag")
+        bekle("bağlantılı sayfa açılıyor", lambda: etkin()["baslik"] == "Bag")
+        time.sleep(1)
+        adet = len(durum()["sekmeler"])
+        enter()
+        bekle("target=_blank yeni sekme açıyor", lambda: etkin()["baslik"] == "Uzun" and len(durum()["sekmeler"]) == adet + 1, 8)
+        tuy(">kapat")
+    tuy(">kapat")
+
     bos = sunucu()
     kapali = bos.server_port
     bos.shutdown()
@@ -204,12 +272,15 @@ try:
 
     indirilenler = os.path.join(ev, "Downloads")
     os.makedirs(indirilenler, exist_ok=True)
+    tuy(kok + "/dosya.bin")
+    bekle("dosya iniyor", lambda: os.path.getsize(os.path.join(indirilenler, "deneme.bin")) == 5000)
+    tuy(">kapat")
     tuy(kok + "/uzun")
     bekle("uzun sayfa açılıyor", lambda: etkin()["baslik"] == "Uzun")
     if SISTEM != "Linux":
         tuy(">ekran")
         bekle("tam sayfa ekran görüntüsü kaydediliyor", lambda: any(a.endswith(".png") for a in os.listdir(indirilenler)))
-        for a in os.listdir(indirilenler):
+        for a in [a for a in os.listdir(indirilenler) if a.endswith(".png")]:
             en, boy = (int.from_bytes(open(os.path.join(indirilenler, a), "rb").read(24)[i:i + 4], "big") for i in (16, 20))
             print(f"       {a}: {en}x{boy}")
             sonuclar.append(("ekran görüntüsü sayfanın tamamı", boy > 5000))
@@ -246,6 +317,19 @@ try:
         yaz(kok.replace("http://", "") + "/uzun")
         time.sleep(1)
         resim("7-oneriler")
+        enter()
+        bekle("adres çubuğundan sayfa açılıyor", lambda: etkin()["baslik"] == "Uzun", 8)
+        if SISTEM == "Linux":  # sayfadaki tuşları yalnızca Windows ve macOS iletir
+            subprocess.run(["xdotool", "mousemove", "400", "79", "click", "1"])
+        yaz("^l")
+        time.sleep(0.5)
+        yaz(kok.replace("http://", "") + "/spa")
+        time.sleep(0.5)
+        enter()
+        bekle("aynı sekmede ikinci sayfa", lambda: etkin()["adres"].endswith("/spa/ikinci"), 8)
+        tuy(">geri")
+        tuy(">geri")
+        bekle("geri tuşu önceki sayfaya dönüyor", lambda: etkin()["baslik"] == "Uzun", 8)
 
     time.sleep(1)
     dolu = [s["adres"] for s in durum()["sekmeler"] if s["adres"]]
@@ -256,6 +340,12 @@ try:
     surec = subprocess.Popen([PROGRAM], env=ortam, stdout=gunluk, stderr=gunluk)
     bekle("oturum geri geliyor", lambda: [s["adres"] for s in durum()["sekmeler"]] == dolu, 40)
     bekle("geri gelen sekmelerden yalnızca biri bellekte", lambda: sum(s["bellekte"] for s in durum()["sekmeler"]) <= 1, 3)
+    gizli = subprocess.Popen([PROGRAM, "--gizli", kok + "/gizli-sayfa"], env=ortam, stdout=gunluk, stderr=gunluk)
+    bekle("gizli pencere ayrı açılıyor", lambda: "/gizli-sayfa" in istekler and gizli.poll() is None, 30)
+    time.sleep(12)  # kayıt on saniyede bir yapılır
+    gizli.kill()
+    kayitlar = "".join(open(os.path.join(k, a), errors="replace").read() for k, _, ad in os.walk(ev) for a in ad if a.endswith(".tsv"))
+    bekle("gizli pencere geçmişe yazmıyor", lambda: "/uzun" in kayitlar and "gizli-sayfa" not in kayitlar, 1)
 finally:
     try:
         tuy(">cik")

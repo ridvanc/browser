@@ -1,12 +1,12 @@
 # Tüy
 
-Yazılımcılar için, az RAM kullanan Linux tarayıcısı. Sayfaları WebKitGTK çizer, arayüz yerel GTK'dır. Rust ile yazıldı, hiçbir crate bağımlılığı yok.
+Yazılımcılar için, az RAM kullanan tarayıcı. Linux, Windows ve macOS'te çalışır; Rust ile yazıldı. Yanında motor taşımaz, sayfaları sistemdeki motor çizer: Linux'ta WebKitGTK, Windows'ta WebView2, macOS'te WebKit.
 
-![Başlangıç ekranı](docs/baslangic.png)
+![Sekmeler adres çubuğuyla aynı satırda](docs/sekmeler.png)
 
 ## Ne kadar RAM?
 
-Aynı makinede, aynı sayfalarla, tarayıcının bütün süreçlerinin toplamı (PSS):
+**Linux.** Aynı makinede, aynı sayfalarla, tarayıcının bütün süreçlerinin toplamı (PSS):
 
 | Durum | Tüy | Chromium 159 |
 |---|---:|---:|
@@ -17,18 +17,47 @@ Aynı makinede, aynı sayfalarla, tarayıcının bütün süreçlerinin toplamı
 
 Altı sekme: Node.js belgeleri, PyPI, crates.io, pub.dev, hex.pm, Packagist. Tek ölçümdür; GPU'su olmayan bir sanal makinede, 1x ekranda alındı. Senin makinende sayılar değişir; 2x ekranda daha yüksek çıkar. Tüy'de bu sekmelerin üçü bellekteydi, üçü uyuyordu. Chromium altısını da yüklü tuttu.
 
+**Windows ve macOS.** Aynı altı sayfa, GitHub'ın sanal makinelerinde ikişer kez ölçüldü; iki sonuç farklıysa ikisi de yazılı. Sayılar işletim sisteminden alındı.
+
+| Durum | Windows: Tüy | Windows: Chrome | macOS: Tüy | macOS: Chrome |
+|---|---:|---:|---:|---:|
+| Boş pencere | 97-99 MB | 109-346 MB | 60-83 MB | 261-262 MB |
+| 1 sayfa | 210-211 MB | 490-523 MB | 132-157 MB | 376-406 MB |
+| 6 sekme | 233-246 MB | 504-507 MB | 196-212 MB | 534-548 MB |
+| 6 sekme, `>uyut` sonrası | 153-156 MB | - | 125-131 MB | - |
+
+Windows sütunu ayrılan bellektir (commit), macOS sütunu Etkinlik Monitörü'ndeki "Bellek" değeridir. Ölçüm türleri farklı olduğu için sistemleri birbiriyle değil, her sistemde Tüy'ü Chrome ile karşılaştır. Windows'ta Tüy'ün kendi göstergesi daha küçük bir sayı gösterir: o, Görev Yöneticisi'ndeki "Bellek" gibi yalnızca o an RAM'de duran kısmı sayar. Kendi makinende ölçmek için: `python test/ram_olc.py <tuy programı>`
+
 Fark şuradan geliyor:
 
 - **Sekmeler uyur.** En fazla 3 sekme bellekte durur, 5 dakika bakılmayan da uyur. Tıklayınca sayfa yeniden yüklenir ve kaldığın satırdan açılır. Yarım kalmış form, ses çalan sekme ve geliştirici araçları açık sekme uyutulmaz.
-- **Boş sekme web süreci açmaz.** Başlangıç ekranı ve API istemcisi yerel arayüzdür.
+- **Boş sekme sayfa açmaz.** Başlangıç ekranı ve API istemcisi Tüy'ün kendi arayüzüdür; Linux'ta hiç web süreci başlatmaz.
 - **Arka planda açılan bağlantı**, sekmesine tıklayana kadar yüklenmez.
-- **GPU yolu kapalıdır.** WebGL ve akıcı animasyon gerekiyorsa ayarlarda `gpu = evet` yap. Denediğim basit sayfada toplamı 165 MB'tan 349 MB'a çıkardı.
+- **GPU yolu kapalıdır.** WebGL ve akıcı animasyon gerekiyorsa ayarlarda `gpu = evet` yap. Linux'ta denediğim basit sayfada toplamı 165 MB'tan 349 MB'a çıkardı.
 
 Sağ üstteki sayı toplam RAM'i gösterir. Tıklayınca dökümü açılır.
 
 ## Kurulum
 
-Rust 1.85 veya üstü ve WebKitGTK 4.1 gerekir. Windows'ta WSL2 içinde çalışması beklenir ama denenmedi.
+### Windows ve macOS
+
+Paketleri GitHub Actions üretir: depoda **Actions > Paket > Run workflow**, bitince çalışmanın altındaki **Artifacts** bölümünden indir. `v` ile başlayan bir etiket gönderirsen (`git tag v0.1.0 && git push origin v0.1.0`) dosyalar **Releases** sayfasına da konur.
+
+| Sistem | Dosya | Gereken |
+|---|---|---|
+| Windows 10/11, x64 | `Tuy-Kurulum-…-x64.exe` (yönetici izni istemez) ya da taşınabilir `.zip` | WebView2; Windows 11'de hazır gelir |
+| macOS 12 ve üstü, Apple Silicon ve Intel | `Tuy-…-macos.dmg` | - |
+
+Paketler imzasızdır, ilk açılışta sistem uyarır:
+
+- **Windows:** "Windows bilgisayarınızı korudu" penceresinde *Ek bilgi > Yine de çalıştır*.
+- **macOS:** açmayı bir kez dene, sonra *Sistem Ayarları > Gizlilik ve Güvenlik > Yine de Aç*. Uçbirimden: `xattr -dr com.apple.quarantine /Applications/Tuy.app`
+
+Uyarısız dağıtmak için Windows'ta kod imzalama sertifikası, macOS'te Apple Developer üyeliği gerekir. Kendin derlemek için Rust 1.92 yeter: Windows'ta `cargo build --release`, macOS'te `paket/macos.sh`.
+
+### Linux
+
+Rust 1.85 veya üstü ve WebKitGTK 4.1 gerekir. Linux sürümünün hiç crate bağımlılığı yoktur.
 
 ```sh
 # Debian/Ubuntu
@@ -38,31 +67,92 @@ sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev bubblewrap
 
 Fedora ve Arch paket adlarını `kur.sh` söyler. Kurmadan denemek için: `cargo run --release -- :3000`
 
-## Neler var
+## Neler yapabiliyor
+
+![Başlangıç ekranı](docs/baslangic.png)
+
+macOS'te `Ctrl` yerine `⌘` kullanılır; RAM dökümü `⌥⌘M`, geliştirici araçları `⌥⌘I`.
+
+### API ve yerel geliştirme
+
+| Yetenek | Nasıl |
+|---|---|
+| **API istemcisi**: istek gönder, yanıtı biçimlenmiş gör, cURL olarak kopyala | `Ctrl+E` |
+| **cURL'den istek**: adres çubuğuna yapıştırılan `curl …` burada açılır, arama motoruna gitmez | yapıştır, `Enter` |
+| **Yerel sunucu açma**: çalışanlar başlangıç ekranında listelenir | `:3000` |
+| **Sunucuyu bekleme**: kapalıysa bekler, açılınca sayfayı kendisi yükler | kendiliğinden |
+| **Kendinden imzalı HTTPS**: yalnızca `localhost` için kabul edilir | kendiliğinden |
+| **Dosya değişince yenileme** | `>izle ~/proje` |
+| **JSON görüntüleyici**: açılır kapanır ağaç ve ham görünüm | JSON adresi aç |
+| **Geliştirici araçları**, **sayfa kaynağı** | `F12`, `Ctrl+U` |
+| **Telefon görünümü**, istediğin genişlik | `>mobil`, `>genislik 768` ya da `Ctrl+Shift+M` |
+| **Yalnızca bu sitenin** çerez ve verisini silme | `>temizle` |
+| JavaScript'i bu sekmede kapatma | `>js` |
 
 ![API istemcisi](docs/api.png)
 
-- **API istemcisi** (`Ctrl+E`): istek gönder, yanıtı biçimlenmiş gör, cURL olarak kopyala. Adres çubuğuna yapıştırılan `curl ...` komutu da burada açılır, arama motoruna gitmez.
-- **Yerel sunucular**: `:3000` yazman yeter. Çalışanlar başlangıç ekranında listelenir. Sunucu kapalıysa sayfa, sunucu açılınca kendiliğinden yüklenir. Kendinden imzalı sertifika yalnızca `localhost` için kabul edilir.
-- **`>izle ~/proje`**: klasörde dosya değişince sayfayı yeniler.
-- **JSON görüntüleyici**: açılır kapanır ağaç ve ham görünüm.
-- **Komutlar** (`Ctrl+K`): `>jwt`, `>b64`, `>epoch`, `>hex`, `>url`, `>mobil`, `>genislik 768`, `>ekran` (tam sayfa PNG), `>oku`, `>gece`, `>temizle` (yalnızca bu sitenin verisini siler). Hepsi için `>yardim`.
-- **Not defteri** (`Ctrl+J`), **yan sekmeler** (`Ctrl+B`), **geliştirici araçları** (`F12`), **gizli pencere** (`Ctrl+Shift+N`).
-- **Kısa aramalar**: `gh webkit`, `mdn flexbox`, `npm vite`, `so rust lifetime`.
-- **Reklam ve izleyici engelleme**, kendi listeni ekleyebilirsin (`>engelle`).
+### Küçük araçlar
 
-![Yan sekmeler](docs/yan-sekmeler.png)
+Sonuç panoya da kopyalanır.
+
+| Araç | Nasıl |
+|---|---|
+| JWT içeriğini gösterme (imzayı doğrulamaz) | `>jwt eyJ…` |
+| Base64 yapma ve çözme | `>b64 metin`, `>b64coz …` |
+| URL kodlama ve çözme | `>url metin`, `>urlcoz …` |
+| Unix zamanı çevirme | `>epoch 1700000000` |
+| Onluk, onaltılık, ikilik | `>hex 255` |
+| Not defteri, kendiliğinden kaydedilir | `Ctrl+J` |
+
+### Günlük kullanım
+
+| Yetenek | Nasıl |
+|---|---|
+| Bütün komutlar | `Ctrl+K`, açıklamaları `>yardim` |
+| Reklam ve izleyici engelleme, kendi listeni ekleme | açık gelir; `>engelleyici`, `>engelle` |
+| Gizli pencere | `Ctrl+Shift+N` |
+| Okuma görünümü, sayfayı koyulaştırma | `>oku`, `>gece` |
+| Sayfanın tamamını PNG olarak kaydetme | `>ekran` |
+| Kısa aramalar | `gh webkit`, `mdn flexbox`, `npm vite`, `so rust lifetime` |
+| Yer imi, sayfada bul, kapatılan sekmeyi geri açma | `Ctrl+D`, `Ctrl+F`, `Ctrl+Shift+T` |
+| Sekmeleri sola alma | `Ctrl+B` |
+| Oturum: kapatıp açınca sekmeler geri gelir, tıklayana kadar yüklenmez | kendiliğinden |
+
+### RAM
+
+| Yetenek | Nasıl |
+|---|---|
+| Toplam RAM, süreçlere göre dökümü | sağ üstteki sayı, `Ctrl+M` |
+| Diğer bütün sekmeleri hemen uyutma | `>uyut` |
+| Bu sekmenin uyutulmasını engelleme | `>uyanik` |
+| Sınırları değiştirme | `>ayarlar` |
+
+![Sekmeler solda](docs/yan-sekmeler.png)
 
 ## Ayarlar ve veriler
 
-`>ayarlar` komutu `~/.config/tuy/ayarlar.conf` dosyasını açar; her satırın açıklaması içindedir. Geçmiş, yer imleri, oturum ve notlar `~/.local/share/tuy` altında durur; klasörü yalnızca sen okuyabilirsin. API istemcisi son isteği, içindeki belirteçle birlikte orada `son-istek.sh` dosyasına yazar. Gizli pencere geçmişi, oturumu ve isteği kaydetmez.
+`>ayarlar` komutu ayar dosyasını açar; her satırın açıklaması içindedir.
+
+| | Ayarlar ve engelleme listesi | Yer imleri, geçmiş, oturum, notlar |
+|---|---|---|
+| Linux | `~/.config/tuy` | `~/.local/share/tuy` |
+| Windows | `%APPDATA%\Tuy` | `%LOCALAPPDATA%\Tuy` |
+| macOS | `~/Library/Application Support/Tuy` | aynı klasör |
+
+API istemcisi son isteği, içindeki belirteçle birlikte veri klasöründe `son-istek.sh` dosyasına yazar. Gizli pencere geçmişi, oturumu ve isteği kaydetmez. Çerezler de aynı klasördedir; yalnızca macOS onları kendi WebKit klasöründe tutar.
 
 ## Bilinen sınırlar
 
 - Tarayıcı eklentisi, eşitleme ve parola yöneticisi yok.
 - Uyuyan sekme uyanınca sayfa yeniden yüklenir; kaydedilmemiş uygulama durumu kaybolabilir. O sekmede `>uyanik` komutunu kullan.
-- Güvenlik güncellemeleri dağıtımının WebKitGTK paketinden gelir, sistemini güncel tut.
+- Windows ve macOS'te uyanan sekmenin geri/ileri geçmişi silinmiş olur ve `>resim` komutu yoktur.
+- Güvenlik güncellemeleri sistemin motorundan gelir (WebKitGTK paketi, WebView2, macOS). Sistemini güncel tut.
 
 ## Geliştirme
 
-`cargo test` birim testlerini çalıştırır. `src/app.rs` sekmeleri, `src/web.rs` WebKit'i, `src/ui.rs` pencereyi, `src/sleep.rs` hangi sekmenin uyuyacağını yönetir.
+`cargo test` birim testlerini çalıştırır.
+
+- `src/linux/`: GTK arayüzü. `app.rs` sekmeleri, `web.rs` WebKit'i, `ui.rs` pencereyi yönetir.
+- `src/desk/` ve `assets/masa/`: Windows/macOS arayüzü. Linux'ta denemek için `cargo run --features masa`.
+- `src/` kökü ortaktır: adres çubuğu, engelleyici, cURL, uyku kararı, kayıtlar.
+- `test/uctan_uca.py` Windows/macOS arayüzünü gerçek pencereyle dener, `test/ram_olc.py` Chrome ile karşılaştırır.

@@ -40,21 +40,7 @@ jobs:
       - run: cargo test --release --locked
       - run: cargo build --release --locked && mkdir -p build && cp target/release/tuy.exe build/
       - name: Uçtan uca deneme
-        continue-on-error: true
         run: python test/uctan_uca.py build/tuy.exe goruntu
-      # GEÇİCİ: RAM karşılaştırması ve küçük görüntüler günlüğe
-      - name: gecici ram
-        run: python test/ram_olc.py build/tuy.exe
-      - name: gecici goruntu
-        if: always()
-        shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          Get-ChildItem goruntu -Filter *.png | ForEach-Object {
-            $i=[System.Drawing.Image]::FromFile($_.FullName); $w=760; $h=[int]($i.Height*$w/$i.Width)
-            $b=New-Object System.Drawing.Bitmap $i,$w,$h; $m=New-Object IO.MemoryStream; $b.Save($m,[System.Drawing.Imaging.ImageFormat]::Jpeg)
-            Write-Output ("RESIM " + $_.BaseName + " " + [Convert]::ToBase64String($m.ToArray()))
-          }
       - name: Kurulum dosyası
         run: |
           surum=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -89,14 +75,7 @@ jobs:
       - run: cargo test --locked
       - run: paket/macos.sh
       - name: Uçtan uca deneme
-        continue-on-error: true
         run: python3 test/uctan_uca.py build/Tuy.app/Contents/MacOS/tuy goruntu
-      # GEÇİCİ: RAM karşılaştırması ve küçük görüntüler günlüğe
-      - name: gecici goruntu
-        if: always()
-        run: for f in goruntu/*.png; do sips -s format jpeg -s formatOptions 45 --resampleWidth 760 "$f" --out k.jpg > /dev/null; echo "RESIM $(basename "$f" .png) $(base64 -i k.jpg | tr -d '\n')"; done
-      - name: gecici ram
-        run: python3 test/ram_olc.py build/Tuy.app/Contents/MacOS/tuy
       - uses: actions/upload-artifact@v6
         with: { name: macos, path: build/*.dmg, if-no-files-found: error }
       - uses: actions/upload-artifact@v6
