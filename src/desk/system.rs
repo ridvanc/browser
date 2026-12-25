@@ -28,6 +28,18 @@ pub fn pick_color(done: impl Fn(Result<[u8; 3], String>) + 'static) {
     unsafe { NSColorSampler::new().showSamplerWithSelectionHandler(&chosen) };
 }
 
+/// Pencere başlığı üst çubukla aynı renk olur, ayrı bir şerit gibi durmaz. Windows 10 bunu bilmez, kendi rengi kalır.
+#[cfg(windows)]
+pub fn color_title_bar(window: &tao::window::Window, [red, green, blue]: [u8; 3]) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::{COLORREF, HWND};
+    use windows::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DwmSetWindowAttribute};
+    let color = COLORREF(u32::from_le_bytes([red, green, blue, 0]));
+    unsafe {
+        let _ = DwmSetWindowAttribute(HWND(window.hwnd() as _), DWMWA_CAPTION_COLOR, (&raw const color).cast(), size_of::<COLORREF>() as u32);
+    }
+}
+
 /// Bir sonraki tıklamanın altındaki renk. Tıklama hiçbir pencereye geçmez; Esc, sağ tık ve 30 saniye vazgeçirir.
 /// Fare kancası kendi iş parçacığında durur ve seçim bitince kaldırılır.
 #[cfg(windows)]

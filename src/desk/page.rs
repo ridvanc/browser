@@ -105,7 +105,7 @@ impl Host {
             };
             let text = request.body();
             if text.len() >= limit {
-            } else if text == "giris" || text.starts_with("sifre:") {
+            } else if text == "giris" || ["sifre:", "aday:", "alan:"].iter().any(|start| text.starts_with(start)) {
                 post(Event::Login(id, request.uri().to_string(), text.clone()));
             } else {
                 post(Event::Page(id, text.clone()));

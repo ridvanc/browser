@@ -69,6 +69,20 @@ fn belongs(saved: &str, page: &str) -> bool {
     saved == page && !saved.is_empty() && (from == to || (from == "http" && to == "https"))
 }
 
+/// Aynı kuruluşun öteki alan adı mı (`giris.ornek.com` ile `ornek.com`)? Bu kayıtlar yalnızca önerilir: hangi siteye
+/// ait oldukları gösterilir, kullanıcı seçmeden yazılmaz. Ortak barındırma adları (`a.github.io`) ayrı sayılır.
+fn akin(saved: &str, page: &str) -> bool {
+    let split = |site: &str| {
+        let (scheme, host) = site.split_once("://")?;
+        let (host, port) = host.split_once(':').unwrap_or((host, ""));
+        let domain = psl::domain(host.as_bytes()).filter(|domain| domain.suffix().is_known())?;
+        let domain = std::str::from_utf8(domain.as_bytes()).ok()?.to_string();
+        host.parse::<std::net::Ipv4Addr>().is_err().then(|| (scheme.to_string(), domain, port.to_string()))
+    };
+    let (Some(saved), Some(page)) = (split(saved), split(page)) else { return false };
+    saved.1 == page.1 && saved.2 == page.2 && (saved.0 == page.0 || (saved.0 == "http" && page.0 == "https"))
+}
+
 impl Book {
     fn parse(text: &str) -> Result<Book, String> {
         let all: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
@@ -90,6 +104,26 @@ impl Book {
         let mut found: Vec<&Login> = self.logins.iter().filter(|login| belongs(&login.site, page)).collect();
         found.sort_by_key(|login| login.site != page);
         found
+    }
+
+    /// Bu sayfada önerilecek kayıtlar: önce sitenin kendisininkiler, sonra aynı alan adınınkiler.
+    pub fn offers(&self, page: &str) -> Vec<&Login> {
+        let mut found = self.of(page);
+        let others: Vec<&Login> = self.logins.iter().filter(|login| !belongs(&login.site, page) && akin(&login.site, page)).collect();
+        found.extend(others);
+        found
+    }
+
+    /// Önerilen şifre kullanıcı adı yazılmadan kaydedildiyse, giriş yapılınca adını alır.
+    pub fn name(&mut self, site: &str, user: &str, password: &str) -> bool {
+        let nameless = self.logins.iter_mut().find(|l| l.site == site && l.user.is_empty() && l.password == password);
+        match nameless.filter(|_| !user.is_empty()) {
+            Some(login) => {
+                login.user = user.to_string();
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn find(&self, site: &str, user: &str) -> Option<&Login> {
@@ -180,6 +214,28 @@ fn csv(text: &str) -> Vec<Vec<String>> {
         rows.push(row);
     }
     rows
+}
+
+/// Kayıt formları için şifre: karışan harfler (l, I, 0, O) yok, büyük harf, küçük harf ve rakam hep var.
+/// Alan `longest` karakterden fazlasını almıyorsa ona uyar.
+pub fn strong(longest: usize) -> String {
+    const SIGNS: &[u8] = b"abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    let grouped = longest >= 20;
+    let count = if grouped { 18 } else { longest.max(8) };
+    loop {
+        let mut signs = Vec::new();
+        while signs.len() < count {
+            // Her işaretin olasılığı eşit olsun diye artan değerler atılır
+            let fair = (256 / SIGNS.len() * SIGNS.len()) as u16;
+            signs.extend(Key::generate().iter().filter(|b| u16::from(**b) < fair).map(|b| SIGNS[usize::from(*b) % SIGNS.len()]));
+        }
+        signs.truncate(count);
+        let has = |test: fn(&u8) -> bool| signs.iter().any(test);
+        if has(u8::is_ascii_lowercase) && has(u8::is_ascii_uppercase) && has(u8::is_ascii_digit) {
+            let groups: Vec<String> = signs.chunks(if grouped { 6 } else { count }).map(|part| String::from_utf8_lossy(part).to_string()).collect();
+            return groups.join("-");
+        }
+    }
 }
 
 pub struct Vault {
@@ -341,6 +397,11 @@ pub fn fill(page_site: &str, login: &Login) -> String {
     format!("({})({}, {}, {})", FILL.trim().trim_end_matches(';'), json!(page_site), json!(login.user), json!(login.password))
 }
 
+/// Önerilen yeni şifreyi, yeni şifre alanlarının hepsine yazan betik.
+pub fn fill_new(page_site: &str, password: &str) -> String {
+    format!("({})({}, \"\", {}, true)", FILL.trim().trim_end_matches(';'), json!(page_site), json!(password))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,6 +429,43 @@ mod tests {
         assert!(!belongs("https://a.test", "https://giris.a.test") && !belongs("https://a.test", "https://a.test.kotu.test"));
         assert!(!belongs("http://localhost:3000", "http://localhost:4000") && !belongs("https://a.test", "https://a.test:8443"));
         assert!(!belongs("", ""));
+    }
+
+    #[test]
+    fn related_sites_are_only_offered() {
+        for (saved, page) in [("https://giris.ornek.com", "https://ornek.com"), ("https://ornek.com.tr", "https://hesap.ornek.com.tr"), ("http://a.ornek.com", "https://b.ornek.com")] {
+            assert!(akin(saved, page) && !belongs(saved, page), "{saved} {page}");
+        }
+        for (saved, page) in [
+            ("https://a.github.io", "https://b.github.io"),
+            ("https://a.com.tr", "https://b.com.tr"),
+            ("https://a.ornek.com", "http://ornek.com"),
+            ("https://ornek.com:8443", "https://a.ornek.com"),
+            ("http://192.168.1.5", "http://10.0.1.5"),
+            ("http://localhost:3000", "http://localhost:4000"),
+            ("https://a.sirket.internal", "https://b.sirket.internal"),
+            ("https://ornek.com", "https://ornek.com.kotu.net"),
+            ("https://[::1]", "https://[::1]"),
+        ] {
+            assert!(!akin(saved, page), "{saved} {page}");
+        }
+        let book = Book { logins: vec![login("https://giris.ornek.com", "ali", "1"), login("https://ornek.com", "veli", "2"), login("https://baska.com", "x", "3")], never: vec![] };
+        let users: Vec<&str> = book.offers("https://www.ornek.com").iter().map(|l| l.user.as_str()).collect();
+        assert_eq!(users, ["veli", "ali"]);
+    }
+
+    #[test]
+    fn strong_passwords_are_strong() {
+        let made = strong(64);
+        assert!(made.len() == 20 && made.matches('-').count() == 2 && made != strong(64));
+        assert_eq!((strong(12).len(), strong(12).contains('-'), strong(3).len()), (12, false, 8));
+        for _ in 0..200 {
+            let made = strong(8);
+            assert!(made.bytes().any(|b| b.is_ascii_uppercase()) && made.bytes().any(|b| b.is_ascii_lowercase()) && made.bytes().any(|b| b.is_ascii_digit()), "{made}");
+        }
+        let mut book = Book { logins: vec![login("https://a.test", "", "1")], never: vec![] };
+        assert!(!book.name("https://a.test", "ali", "2") && !book.name("https://a.test", "", "1") && book.name("https://a.test", "ali", "1"));
+        assert_eq!(book.logins, [login("https://a.test", "ali", "1")]);
     }
 
     #[test]

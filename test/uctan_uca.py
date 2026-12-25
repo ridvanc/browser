@@ -29,6 +29,7 @@ SAYFALAR = {
     "/sahte": "<title>.</title><script>fetch('/api').then(y=>y.json()).then(v=>{const x=new XMLHttpRequest();x.open('POST','/gonder');x.onload=()=>document.title=v.ad+' '+x.status+' '+x.responseText;x.send('a')})</script>",
     "/genis": "<title>Genis</title><meta name=viewport content='width=device-width'><script>onload=()=>fetch('/olcu/'+innerWidth)</script><style>html{height:100%;background:#336699}</style><script>onclick=()=>fetch('/tik')</script><p>genişlik",
     "/giris": "<title>Giris</title><form action=/girildi><input name=ad value=ali><input type=password name=sifre autofocus oninput=\"document.title='doldu '+value\"><button>Gir</button></form>",
+    "/kaydol": "<title>Kaydol</title><form action=/girildi><input name=ad value=yeni1><input type=password autocomplete=new-password name=sifre autofocus oninput=\"document.title='uzun '+value.length\"><button>Kaydol</button></form>",
     "/girildi": "<title>Girildi</title>",
     "/bag": "<title>Bag</title><a id=a href='/uzun' target=_blank>aç</a><script>a.focus()</script>",
 }
@@ -194,8 +195,10 @@ def yaz(metin):
 
 
 def tikla(x, y):
-    """Ekranın bu noktasına gerçek fare tıklaması (Windows ve macOS)."""
+    """Ekranın bu noktasına gerçek fare tıklaması."""
     import ctypes
+    if SISTEM == "Linux":
+        subprocess.run(["xdotool", "mousemove", str(x), str(y), "sleep", "0.3", "click", "1"])
     if SISTEM == "Windows":
         fare = ctypes.windll.user32
         fare.SetCursorPos(x, y)
@@ -227,14 +230,19 @@ def sifreler():
         tuy(kok + "/giris")
         sart(f"giriş formunda {kayit} kayıt", lambda: durum()["sifre"]["sayfada"] == kayit)
 
-    giris_ac(0)
-    if SISTEM == "Linux":
+    def odakla():
+        if SISTEM != "Linux":
+            return  # alan kendiliğinden odaklanır
         # Odağı almak için konsol açılır, sayfaya tıklanır, sonra alan seçilir
         for _ in range(2):
             tuy(">konsol document.querySelector('[name=sifre]').focus()")
             subprocess.run(["xdotool", "mousemove", "600", "400", "click", "1"])
+            time.sleep(0.7)
         tuy(">konsol document.querySelector('[name=sifre]').focus()")
         time.sleep(0.5)
+
+    giris_ac(0)
+    odakla()
     yaz("gizli1")
     enter()
     sart("giriş yapınca soruyor", lambda: durum()["sifre"]["soru"] and etkin()["baslik"] == "Girildi")
@@ -256,6 +264,28 @@ def sifreler():
     sart("Chrome dosyası alınıyor", lambda: durum()["sifre"]["dosya"])
     giris_ac(2)
     resim("15-sifreler")
+    tuy(">sifre")
+
+    # Alanın altında açılan liste: ilk satıra gerçek fareyle basılır
+    def oneriden_sec(yol, resim_adi):
+        tuy(kok + yol)
+        sart(f"{yol} açılıyor", lambda: etkin()["adres"].endswith(yol) and not etkin()["yukleniyor"])
+        odakla()
+        sart("öneri listesi açılıyor", lambda: durum()["sifre"]["oneri"])
+        time.sleep(1)
+        resim(resim_adi)
+        (sol, ust, en, _), (px, py, olcek) = durum()["sifre"]["oneri"], durum()["pencere"]
+        x, y = sol + en / 2, ust + 26
+        if SISTEM == "Darwin":
+            tikla(px / olcek + x, py / olcek + y)
+        else:
+            tikla(int(px + x * olcek), int(py + y * olcek))
+
+    oneriden_sec("/giris", "16-oneri")
+    sart("öneriden seçilen hesap yazılıyor", lambda: etkin()["baslik"] == "doldu gizli1")
+    sart("öneri seçilince kapanıyor", lambda: not durum()["sifre"]["oneri"])
+    oneriden_sec("/kaydol", "17-guclu-sifre")
+    sart("güçlü şifre yazılıyor ve kaydediliyor", lambda: etkin()["baslik"] == "uzun 20" and durum()["sifre"]["sayfada"] == 3)
 
 
 def enter():
@@ -549,7 +579,8 @@ try:
     time.sleep(1)
     acik = len(durum()["sekmeler"])
     if SISTEM == "Linux":
-        subprocess.run(["xdotool", "mousemove", "600", "79", "click", "1"])
+        tuy(">adres")
+        time.sleep(0.5)
     if yaz("^t"):
         bekle("Ctrl/Cmd+T sayfa odaktayken çalışıyor", lambda: len(durum()["sekmeler"]) == acik + 1, 6)
         yaz(kok.replace("http://", "") + "/uzun")
@@ -558,7 +589,7 @@ try:
         enter()
         bekle("adres çubuğundan sayfa açılıyor", lambda: etkin()["baslik"] == "Uzun", 8)
         if SISTEM == "Linux":  # sayfadaki tuşları yalnızca Windows ve macOS iletir
-            subprocess.run(["xdotool", "mousemove", "400", "79", "click", "1"])
+            tuy(">adres")
         yaz("^l")
         time.sleep(0.5)
         yaz(kok.replace("http://", "") + "/spa")

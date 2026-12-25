@@ -61,9 +61,21 @@ function olc() {
   }
 }
 addEventListener("resize", olc);
+addEventListener("focus", () => yolla("oneri-kapat"));
 
-// --- Adres çubuğu ---
+// --- Adres kutusu ---
+// Site açıkken görünmez: yeni sekmede, etkin sekmeye tıklanınca ya da Ctrl+L ile sekmenin yerinde açılır.
+// Sekmeler soldayken üst satır boş kalacağı için hep oradadır.
 const adres = $("adres");
+const kutu = $("kutu");
+let adresAcik = false;
+const kutuGorunur = () => adresAcik || !durum || durum.tur === "bos" || durum.yan;
+function adresAc(acik) {
+  if (adresAcik === acik) return;
+  adresAcik = acik;
+  if (acik) adresYaz(durum.adres);
+  sekmeleriCiz();
+}
 /** Odakta değilken görünen hali: alan adı koyu, gerisi soluk */
 function adresCiz() {
   const parca = /^(https?:\/\/)(www\.)?([^/?#]+)(.*)$/.exec(adres.value);
@@ -89,12 +101,19 @@ function git(metin) {
     adres.focus();
     return;
   }
+  adresAcik = false;
   adres.blur();
   adresYaz(durum ? durum.adres : "");
+  sekmeleriCiz();
   yolla("git", metin);
 }
 adres.addEventListener("focus", () => setTimeout(() => adres.value !== ">" && adres.select()));
-adres.addEventListener("blur", () => (onerileriKapat(), adresCiz()));
+adres.addEventListener("blur", () => {
+  onerileriKapat();
+  adresCiz();
+  // Yarım kalan adres durur: başka pencereden bir şey kopyalamaya gidilmiş olabilir
+  if (adresAcik && adres.value.trim() === durum.adres) setTimeout(() => document.activeElement === adres && document.hasFocus() || adresAc(false));
+});
 adres.addEventListener("input", () => (adres.value.trim() ? yolla("yaz", adres.value) : onerileriKapat()));
 adres.addEventListener("keydown", (event) => {
   const satirlar = [...$("oneriler").children];
@@ -103,6 +122,7 @@ adres.addEventListener("keydown", (event) => {
   } else if (event.key === "Escape") {
     if (!$("oneriler").hidden) return onerileriKapat();
     adresYaz(durum.adres);
+    adresAc(false);
     yolla("sayfaya");
   } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
@@ -120,10 +140,13 @@ const komut = (id, ad) => $(id).addEventListener("click", () => yolla("komut", a
 for (const [id, ad] of [["geri", "geri"], ["ileri", "ileri"], ["yenile", "yenile"], ["yildiz", "yer-imi"], ["yeniden", "yenile"], ["ag-yenile", "yenile"]]) komut(id, ad);
 $("ram").addEventListener("click", () => (panel === "ram" ? panelAc("") : yolla("komut", "ram")));
 $("menu").addEventListener("click", () => panelAc(panel === "menu" ? "" : "menu"));
+// Basınca kutu odağını yitirip kapanmasın, tıklama yerini bulsun
+$("kutu-kapat").addEventListener("mousedown", (event) => event.preventDefault());
+$("kutu-kapat").addEventListener("click", () => yolla("kapat", durum.etkin));
 $("panel-kapat").addEventListener("click", () => panelAc(""));
 if (mac) {
   // Pencere, üst çubuğun boş yerinden taşınır
-  const bosluk = (event) => event.target === $("ust") || event.target === $("sekmeler");
+  const bosluk = (event) => ["ust", "sekmeler", "ust-bosluk"].includes(event.target.id);
   $("ust").addEventListener("mousedown", (event) => bosluk(event) && event.button === 0 && event.detail === 1 && yolla("surukle"));
   $("ust").addEventListener("dblclick", (event) => bosluk(event) && yolla("buyut"));
 }
@@ -136,6 +159,12 @@ function panelAc(ad) {
   $("panel-adi").textContent = PANELLER[ad] || "";
   for (const biri in PANELLER) $("panel-" + biri).hidden = biri !== ad;
   if (ad === "not") $("panel-not").focus();
+  if (ad === "menu") {
+    if (durum) menuCiz();
+    $("menu-suz").value = "";
+    menuSuz();
+    $("menu-suz").focus();
+  }
   sifrePaneli(ad === "sifre");
   if (durum) panelCiz();
   cubukSec();
@@ -143,14 +172,16 @@ function panelAc(ad) {
 }
 // Burada adı geçmeyen komut "Diğer"e düşer
 const GRUPLAR = {
+  "Pencere": ["yeni", "gizli", "yan"],
   "Şifreler": ["sifre", "doldur", "sifre-al"],
   "Sayfa": ["bul", "oku", "gece", "ekran", "yazdir", "kaynak", "temizle", "cerez ", "yerel "],
   "Geliştirme": ["ag", "konsol", "depo", "api", "istek ", "ortam ", "sahte", "not", "mobil", "genislik ", "yan-yana", "izle ", "renk", "js", "resim"],
   "Bellek ve engelleme": ["ram", "uyut", "uyanik", "engelleyici", "engelle"],
-  "Pencere": ["yeni", "gizli", "yan"],
   "Dönüştürücüler": ["b64 ", "b64coz ", "url ", "urlcoz ", "jwt ", "epoch ", "hex "],
 };
+const KAPALI_GRUPLAR = ["Dönüştürücüler"]; // az kullanılır: başlığına basınca açılır
 function menuCiz() {
+  if ($("menu-listesi").childElementCount) return;
   const kalan = new Map(durum.komutlar.map((k) => [k[0], k]));
   const dugme = ([ad, anlam, kisayol]) => {
     const el = kur("button", "", kur("span", "", anlam), kur("kbd", "", tus(kisayol) || ">" + ad.trim()));
@@ -162,9 +193,28 @@ function menuCiz() {
     kalan.delete(ad);
     return bulunan ? [dugme(bulunan)] : [];
   };
-  const bolumler = Object.entries(GRUPLAR).flatMap(([baslik, adlar]) => [kur("h2", "", baslik), ...adlar.flatMap(cikar)]);
-  $("panel-menu").replaceChildren(...bolumler, kur("h2", "", "Diğer"), ...[...kalan.values()].map(dugme));
+  const grup = (baslik, dugmeler) => {
+    const el = kur("details", "", kur("summary", "", baslik), ...dugmeler);
+    el.open = !KAPALI_GRUPLAR.includes(baslik);
+    return el;
+  };
+  const bolumler = Object.entries(GRUPLAR).map(([baslik, adlar]) => grup(baslik, adlar.flatMap(cikar)));
+  $("menu-listesi").replaceChildren(...bolumler, grup("Diğer", [...kalan.values()].map(dugme)));
 }
+function menuSuz() {
+  const kelimeler = $("menu-suz").value.toLocaleLowerCase("tr").split(/\s+/).filter(Boolean);
+  for (const grup of $("menu-listesi").children) {
+    const dugmeler = [...grup.querySelectorAll("button")];
+    for (const el of dugmeler) el.hidden = !kelimeler.every((k) => el.textContent.toLocaleLowerCase("tr").includes(k));
+    grup.hidden = dugmeler.every((el) => el.hidden);
+    grup.open = kelimeler.length ? true : !KAPALI_GRUPLAR.includes(grup.firstElementChild.textContent);
+  }
+}
+$("menu-suz").addEventListener("input", menuSuz);
+$("menu-suz").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && $("menu-suz").value.trim()) $("menu-listesi").querySelector("details:not([hidden]) button:not([hidden])")?.click();
+});
+for (const el of $("yakinlik").querySelectorAll("button")) el.addEventListener("click", () => yolla("komut", "yakinlik " + el.dataset.kat));
 function panelCiz() {
   if (panel === "ram") {
     const sirali = [...durum.surecler].sort((a, b) => b[1] - a[1]);
@@ -177,8 +227,9 @@ function panelCiz() {
     const uyut = kur("button", "birincil", "Diğer sekmeleri uyut");
     uyut.addEventListener("click", () => yolla("komut", "uyut"));
     $("panel-ram").replaceChildren(kur("div", "toplam", durum.ram + " MB"), ...satirlar, kur("p", "", `${durum.sekmeler.length} sekme, ${uyku} tanesi uykuda. Uyuyan sekme bellek kullanmaz.`), uyut);
-  } else if (panel === "menu" && !$("panel-menu").childElementCount) {
-    menuCiz();
+  } else if (panel === "menu") {
+    $("yakinlik").hidden = durum.tur !== "sayfa";
+    $("yakinlik").children[2].textContent = "%" + durum.yakinlik;
   }
 }
 let notZamani = 0;
@@ -228,7 +279,7 @@ function sifreSatiri([site, ad, burada]) {
   const sil = dugme("Sil", () => (sil.dataset.emin ? yolla("sifre-yap", "sil", site, ad) : ((sil.dataset.emin = 1), (sil.textContent = "Silinsin mi?"))));
   el.append(
     kur("code", "sifre-deger", "••••••••"),
-    kur("div", "satir", ...(burada ? [dugme("Doldur", () => yolla("sifre-doldur", ad), "birincil")] : []), dugme("Şifreyi kopyala", yap("kopyala")), dugme("Göster", yap("goster")), ...(ad ? [dugme("Adı kopyala", yap("ad-kopyala"))] : []), sil),
+    kur("div", "satir", ...(burada ? [dugme("Doldur", () => yolla("sifre-doldur", site, ad), "birincil")] : []), dugme("Şifreyi kopyala", yap("kopyala")), dugme("Göster", yap("goster")), ...(ad ? [dugme("Adı kopyala", yap("ad-kopyala"))] : []), sil),
   );
   return el;
 }
@@ -831,11 +882,17 @@ addEventListener("drop", (event) => {
 });
 
 // --- Çizim ---
+const YEREL = /^https?:\/\/(localhost|127\.|\[::1\]|[^/:]*\.localhost)/;
 function sekmeleriCiz() {
+  if (!durum) return;
+  const acik = kutuGorunur();
   const satirlar = durum.sekmeler.map((s) => {
-    const sekme = kur("div", "sekme" + (s.id === durum.etkin ? " etkin" : "") + (s.uyuyor ? " uyuyor" : ""));
-    sekme.title = (s.adres ? `${s.ad}\n${s.adres}` : s.ad) + (s.uyuyor ? "\n(uykuda, bellek kullanmıyor)" : "") + (s.uyanik ? "\n(uyutulmaz)" : "");
-    let resim = simge(s.yerel ? "ok" : "yer");
+    const etkin = s.id === durum.etkin;
+    // Etkin sekme adres kutusuna dönüşür
+    if (etkin && acik && !durum.yan) return kutu;
+    const sekme = kur("div", "sekme" + (etkin ? " etkin" : "") + (s.uyuyor ? " uyuyor" : ""));
+    sekme.title = (s.adres ? `${s.ad}\n${s.adres}` : s.ad) + (s.uyuyor ? "\n(uykuda, bellek kullanmıyor)" : "") + (s.uyanik ? "\n(uyutulmaz)" : "") + (etkin && !durum.yan ? `\nAdresi görmek ve değiştirmek için tıkla (${tus("Ctrl+L")})` : "");
+    let resim = simge(!s.yerel ? "yer" : s.ad === "Yeni sekme" ? "sekme" : "ok");
     if (s.yukleniyor) {
       resim = kur("span", "donen");
     } else if (s.simge) {
@@ -849,10 +906,24 @@ function sekmeleriCiz() {
     kapat.dataset.simge = "kapat";
     kapat.title = "Sekmeyi kapat";
     kapat.addEventListener("click", (event) => (event.stopPropagation(), yolla("kapat", s.id)));
-    sekme.append(resim, kur("span", "ad", s.ad), kapat);
+    sekme.append(resim, kur("span", "ad", s.ad));
+    // Hangi sitede olduğun hep görünsün: başlığı site yazar, alan adını motor
+    const alan = etkin && !durum.yan && /^(https?):\/\/(www\.)?([^/?#]+)/.exec(s.adres || "");
+    if (alan) {
+      const sifresiz = alan[1] === "http" && !YEREL.test(s.adres);
+      const yazi = kur("span", "alan" + (sifresiz ? " kotu" : ""), kur("bdi", "", alan[3]));
+      if (sifresiz) yazi.title = "Bağlantı şifresiz";
+      if (alan[3] === s.ad.replace(/^www\./, "")) sekme.classList.add("adsiz");
+      sekme.append(yazi);
+    }
+    sekme.append(kapat);
     sekme.addEventListener("mousedown", (event) => {
       if (event.button === 1) event.preventDefault();
-      if (event.button === 0 && !event.target.closest("button")) yolla("sekme", s.id);
+      if (event.button !== 0 || event.target.closest("button")) return;
+      if (!etkin) return yolla("sekme", s.id);
+      event.preventDefault();
+      if (!durum.yan) adresAc(true);
+      adres.focus();
     });
     sekme.addEventListener("auxclick", (event) => event.button === 1 && yolla("kapat", s.id));
     return sekme;
@@ -861,8 +932,22 @@ function sekmeleriCiz() {
   yeni.dataset.simge = "arti";
   yeni.title = `Yeni sekme (${tus("Ctrl+T")})`;
   yeni.addEventListener("click", () => yolla("komut", "yeni"));
-  $("sekmeler").replaceChildren(...satirlar, yeni);
+  dizilim($("sekmeler"), [...satirlar, yeni]);
+  if (!satirlar.includes(kutu)) {
+    kutu.hidden = !acik;
+    if (kutu.parentNode !== $("ust")) $("sekmeler").parentNode === $("ust") ? $("sekmeler").before(kutu) : $("ust-bosluk").before(kutu);
+  } else kutu.hidden = false;
+  $("kutu-kapat").hidden = durum.tur !== "bos" || durum.yan;
   $("sekmeler").querySelector(".etkin")?.scrollIntoView({ block: "nearest" });
+}
+/** replaceChildren gibi, ama adres kutusu zaten oradaysa yerinden oynatmaz: yazarken odak kaybolmasın */
+function dizilim(kap, sira) {
+  const yer = sira.indexOf(kutu);
+  if (yer < 0) return kap.replaceChildren(...sira.concat(kap.contains(kutu) ? kutu : []));
+  if (kutu.parentNode !== kap) kap.append(kutu);
+  for (const el of [...kap.children]) if (el !== kutu) el.remove();
+  kutu.before(...sira.slice(0, yer));
+  kutu.after(...sira.slice(yer + 1));
 }
 function kartlar(id, bolum, liste, kart) {
   $(bolum).hidden = !liste.length;
@@ -897,10 +982,11 @@ function bosCiz() {
   }
 }
 function kilitCiz() {
-  const yerel = /^https?:\/\/(localhost|127\.|\[::1\]|[^/:]*\.localhost)/.test(durum.adres);
+  const yerel = YEREL.test(durum.adres);
   const kilit = $("kilit");
   kilit.className = "";
   kilit.title = "";
+  if (durum.tur === "bos") return kilit.replaceChildren(simge("ara"));
   if (durum.tur !== "sayfa" || !/^https?:/.test(durum.adres)) return kilit.replaceChildren();
   const guvenli = durum.adres.startsWith("https:") || yerel;
   kilit.className = guvenli ? "" : "kotu";
@@ -924,7 +1010,9 @@ window.tuy = {
     const once = durum;
     durum = yeni;
     const degisti = (...adlar) => !once || adlar.some((ad) => JSON.stringify(once[ad]) !== JSON.stringify(yeni[ad]));
-    if (degisti("sekmeler", "etkin")) sekmeleriCiz();
+    if (degisti("etkin")) adresAcik = false;
+    if (degisti("yan")) yeni.yan ? document.querySelector("main").prepend($("sekmeler")) : $("ust-bosluk").before($("sekmeler"));
+    if (degisti("sekmeler", "etkin", "yan", "tur")) sekmeleriCiz();
     if (degisti("etkin", "adres") && (degisti("etkin") || document.activeElement !== adres)) adresYaz(yeni.adres);
     if (degisti("etkin", "tur", "adres")) kilitCiz();
     if (degisti("etkin", "tur")) $("bul").hidden = true;
@@ -947,7 +1035,6 @@ window.tuy = {
     $("ilerleme").hidden = !yeni.sekmeler.find((s) => s.id === yeni.etkin)?.yukleniyor;
     $("ram").textContent = yeni.ram + " MB";
     $("ram").className = yeni.ram_sinif;
-    if (degisti("yan")) yeni.yan ? document.querySelector("main").prepend($("sekmeler")) : $("ust").insertBefore($("sekmeler"), $("menu"));
     if (panel) panelCiz();
     olc();
   },
@@ -1161,6 +1248,7 @@ window.tuy = {
   },
   odak(alan) {
     if (alan === "adres" || alan === "komut") {
+      adresAc(true);
       if (alan === "komut") {
         adres.value = ">";
         yolla("yaz", ">");

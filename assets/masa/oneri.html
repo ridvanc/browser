@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="tr" data-tema="{tema}">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+/* Giriş alanının altında açılan liste. Sayfanın değil Tüy'ün görünümüdür: sayfa göremez, okuyamaz, basamaz */
+:root { color-scheme: dark; --yuzey: #2a2e37; --uzeri: #383d49; --cizgi: #434956; --yazi: #e4e6eb; --soluk: #a0a7b5; --vurgu: #9db8ff; }
+:root[data-tema=acik] { color-scheme: light; --yuzey: #ffffff; --uzeri: #eceef3; --cizgi: #c6cbd5; --yazi: #1d2027; --soluk: #616979; --vurgu: #3558c8; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { padding: 4px; background: var(--yuzey); border: 1px solid var(--cizgi); color: var(--yazi); font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif; cursor: default; user-select: none; -webkit-user-select: none; }
+div { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px; border-radius: 6px; }
+div:hover { background: var(--uzeri); }
+span { flex: 1; min-width: 0; } b, small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } b { font-weight: 500; } small { color: var(--soluk); font-size: 12px; }
+svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--vurgu); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.alt { height: 30px; color: var(--soluk); font-size: 12px; } .alt:hover { color: var(--yazi); }
+</style>
+<body>
+<script>
+"use strict";
+const yolla = (...parca) => window.ipc.postMessage(JSON.stringify(parca));
+const ANAHTAR = "M10.500 2a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7ZM8 8l-5.500 5.500M4.500 11.500l1.700 1.700M11.300 4.700v.1";
+const YILDIZ = "M8 2l1.500 4.500L14 8l-4.500 1.500L8 14l-1.500-4.500L2 8l4.500-1.500Z";
+function satir(yol, ust, alt, ...ileti) {
+  const el = document.createElement("div");
+  if (yol) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.append(document.createElementNS("http://www.w3.org/2000/svg", "path"));
+    svg.firstChild.setAttribute("d", yol);
+    const yazi = document.createElement("span");
+    for (const [etiket, metin] of [["b", ust], ["small", alt]]) yazi.append(Object.assign(document.createElement(etiket), { textContent: metin }));
+    el.append(svg, yazi);
+  } else {
+    el.className = "alt";
+    el.textContent = ust;
+  }
+  // Basınca seçilir: bırakmayı beklerken odak değiştiği için liste kapanabilir
+  el.addEventListener("mousedown", (olay) => (olay.preventDefault(), olay.button === 0 && yolla(...ileti)));
+  return el;
+}
+/** kayitlar: [[site, kullanıcı adı, gösterilen site]], yeni: önerilen şifre ya da "" */
+function ciz({ kayitlar, yeni, fazla }) {
+  document.body.replaceChildren(
+    ...(yeni ? [satir(YILDIZ, "Güçlü şifre kullan", yeni, "uret")] : []),
+    ...kayitlar.map(([site, ad, gosterilen]) => satir(ANAHTAR, ad || "Kullanıcı adı yok", gosterilen, "sec", site, ad)),
+    satir("", fazla ? `${fazla} hesap daha var, hepsini göster` : "Şifreleri yönet", "", "yonet"),
+  );
+}
+for (const tur of ["dragover", "drop", "contextmenu"]) addEventListener(tur, (olay) => olay.preventDefault());
+yolla("hazir");
+</script>
+</body>
+</html>

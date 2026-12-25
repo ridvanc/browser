@@ -13,17 +13,19 @@ pub struct Question {
 const QUESTION_LIFE: Duration = Duration::from_secs(300);
 /// Kopyalanan şifre panodan bu kadar sonra silinir.
 const CLIPBOARD_LIFE: Duration = Duration::from_secs(60);
+/// Giriş düğmesinden bu kadar sonrasına dek sayfa değişirse giriş yapılmış sayılır.
+const CANDIDATE_LIFE: Duration = Duration::from_secs(15);
 const LARGEST_IMPORT: u64 = 20 * 1024 * 1024;
 
 /// Kullanıcıya gösterilen hali. Şifresiz bağlantı görünsün diye "http://" yalnızca bu makinede atılır.
-fn shown(site: &str) -> &str {
+pub fn shown(site: &str) -> &str {
     let host = if address::is_loopback(address::host_of(site)) { site.trim_start_matches("http://") } else { site };
     host.trim_start_matches("https://").trim_start_matches("www.")
 }
 
 impl Desk {
     /// Kendiliğinden yapılan okumalar. Sistem anahtarı vermezse, kullanıcı şifrelere kendisi dokunana dek yeniden sorulmaz.
-    fn quiet_book(&mut self) -> Option<Book> {
+    pub fn quiet_book(&mut self) -> Option<Book> {
         if !self.vault.exists() {
             return Some(Book::default());
         }
@@ -41,7 +43,7 @@ impl Desk {
     }
 
     /// Kullanıcının istediği işlemler. Hata olursa söyler.
-    fn change_book<T>(&mut self, change: impl FnOnce(&mut Book) -> T) -> Option<T> {
+    pub fn change_book<T>(&mut self, change: impl FnOnce(&mut Book) -> T) -> Option<T> {
         self.vault_refused = false;
         match self.vault.change(change) {
             Ok(answer) => {
@@ -68,14 +70,13 @@ impl Desk {
         let Some(book) = self.quiet_book() else { return };
         for tab in self.tabs.iter_mut().filter(|t| t.logins.is_some()) {
             let site = vault::site_of(&tab.url).unwrap_or_default();
-            tab.logins = Some(book.of(&site).iter().map(|login| login.user.clone()).collect());
+            tab.logins = Some(book.offers(&site).iter().map(|login| login.user.clone()).collect());
         }
     }
 
     /// Sayfadaki `giris.js` yazdı. `url` iletinin geldiği sayfadır ve motordan gelir, metin ise güvenilmezdir:
     /// sayfa en fazla kendi sitesi için yanlış bir soru sordurabilir.
     pub fn login_said(&mut self, id: u64, url: &str, text: &str) {
-        let private = self.private;
         let Some(site) = vault::site_of(url) else { return };
         let Some(tab) = self.tab(id).filter(|t| t.page.is_some()) else { return };
         if text == "giris" {
@@ -83,13 +84,43 @@ impl Desk {
             self.find_logins();
             return;
         }
-        let said: Value = serde_json::from_str(text.trim_start_matches("sifre:")).unwrap_or_default();
+        let (kind, text) = text.split_once(':').unwrap_or((text, ""));
+        if kind == "alan" {
+            return self.field_said(id, &site, text);
+        }
+        let said: Value = serde_json::from_str(text).unwrap_or_default();
         let part = |i: usize| said[i].as_str().unwrap_or("").to_string();
         let login = Login { site, user: part(0).trim().to_string(), password: part(1) };
-        if private || login.password.is_empty() {
+        if kind == "aday" {
+            tab.candidate = Some(Question { login, asked: Instant::now() });
             return;
         }
-        let Some(changed) = self.quiet_book().and_then(|book| book.question(&login.site, &login.user, &login.password)) else { return };
+        tab.candidate = None;
+        self.ask_to_save(login);
+    }
+
+    /// Sayfa değişti: az önce giriş düğmesine basıldıysa bilgi kaydedilsin mi diye sorulur.
+    pub fn login_went_through(&mut self, id: u64) {
+        let candidate = self.tab(id).and_then(|tab| tab.candidate.take());
+        if let Some(Question { login, .. }) = candidate.filter(|c| c.asked.elapsed() < CANDIDATE_LIFE) {
+            self.ask_to_save(login);
+        }
+    }
+
+    pub fn ask_to_save(&mut self, mut login: Login) {
+        if self.private || login.password.is_empty() || self.question.as_ref().is_some_and(|q| q.login == login) {
+            return;
+        }
+        let Some(book) = self.quiet_book() else { return };
+        // Ad alanı olmayan şifre değiştirme sayfası: sitede tek hesap varsa odur
+        if let ("", [only]) = (login.user.as_str(), &book.of(&login.site)[..]) {
+            login.user = only.user.clone();
+        }
+        if book.logins.iter().any(|old| old.site == login.site && old.user.is_empty() && old.password == login.password) && !login.user.is_empty() {
+            self.change_book(|book| book.name(&login.site, &login.user, &login.password));
+            return;
+        }
+        let Some(changed) = book.question(&login.site, &login.user, &login.password) else { return };
         self.tell_ui("sifreSor", &json!([shown(&login.site), login.user, changed]));
         self.question = Some(Question { login, asked: Instant::now() });
     }
@@ -121,10 +152,13 @@ impl Desk {
         if self.question.as_ref().is_some_and(|q| q.asked.elapsed() > QUESTION_LIFE) {
             self.answer_question("hayir", None);
         }
+        for tab in &mut self.tabs {
+            tab.candidate.take_if(|c| c.asked.elapsed() > CANDIDATE_LIFE);
+        }
     }
 
-    /// `user` verilmediyse ve birden çok kayıt varsa seçmek için panel açılır.
-    pub fn fill_login(&mut self, user: Option<&str>) {
+    /// `chosen`: kaydın sitesi ve kullanıcı adı. Verilmediyse ve hangisi olduğu belli değilse seçmek için panel açılır.
+    pub fn fill_login(&mut self, chosen: Option<(&str, &str)>) {
         // Adres görünümün kendisinden alınır: sekmede yazan eski kalmış olabilir
         let Some(site) = self.current_page().and_then(|page| page.view.url().ok()).and_then(|url| vault::site_of(&url)) else {
             self.note("Önce şifresini dolduracağın siteyi aç", 5);
@@ -134,8 +168,14 @@ impl Desk {
             Ok(book) => book,
             Err(error) => return self.note(&error, 10),
         };
-        let known: Vec<&Login> = book.of(&site).into_iter().filter(|login| user.is_none_or(|user| login.user == user)).collect();
+        // Yazılabilecek kayıtlar burada yeniden bulunur: seçim, sayfa değiştikten sonra gelmiş olabilir
+        let offers = book.offers(&site);
+        let known: Vec<&Login> = match chosen {
+            Some((from, user)) => offers.iter().copied().filter(|login| login.site == from && login.user == user).collect(),
+            None => book.of(&site),
+        };
         match known[..] {
+            [] if chosen.is_none() && !offers.is_empty() => self.tell_ui("sifreAc", &json!(null)),
             [] => self.note(&format!("{} için kayıtlı şifre yok", shown(&site)), 5),
             [login] => {
                 if let Some(page) = self.current_page() {
@@ -162,7 +202,7 @@ impl Desk {
             Ok(book) => (book, None),
             Err(error) => (Book::default(), Some(error)),
         };
-        let here = book.of(&site);
+        let here = book.offers(&site);
         let rows: Vec<Value> = book.logins.iter().map(|login| json!([login.site, login.user, here.contains(&login)])).collect();
         let file = self.imported.as_ref().and_then(|path| path.file_name()).map(|name| name.to_string_lossy().to_string());
         self.tell_ui("sifreler", &json!({ "kayitlar": rows, "sorma": book.never, "hata": error, "dosya": file, "sonuc": self.import_result }));
@@ -303,6 +343,7 @@ impl Desk {
             "sayfada": self.current().and_then(|t| t.logins.as_ref()).map(Vec::len),
             "soru": self.question.is_some(),
             "dosya": self.imported.is_some(),
+            "oneri": self.suggestion_state(),
         })
     }
 }

@@ -2,7 +2,7 @@
 
 Yazılımcılar için, az RAM kullanan tarayıcı. Linux, Windows ve macOS'te çalışır; Rust ile yazıldı. Yanında motor taşımaz, sayfaları sistemdeki motor çizer: Linux'ta WebKitGTK, Windows'ta WebView2, macOS'te WebKit.
 
-![Sekmeler adres çubuğuyla aynı satırda](docs/sekmeler.png)
+![Sekmeler bütün satırda; adres kutusu yalnızca gerekince açılır](docs/sekmeler.png)
 
 Görüntüler Windows ve macOS arayüzünün Linux'taki geliştirme derlemesinden, GPU'suz ve 2x sanal ekranda alındı; sağ alttaki RAM sayısı bu yüzden yüksek. Gerçek ölçümler aşağıda.
 
@@ -130,7 +130,9 @@ Sonuç panoya da kopyalanır.
 | Sayfanın tamamını PNG olarak kaydetme | `>ekran` |
 | Kısa aramalar | `gh webkit`, `mdn flexbox`, `npm vite`, `so rust lifetime` |
 | Yer imi, sayfada bul, kapatılan sekmeyi geri açma | `Ctrl+D`, `Ctrl+F`, `Ctrl+Shift+T` |
-| **Şifre kaydetme ve doldurma** (Windows ve macOS): giriş yapınca sorar, sonra adres çubuğundaki anahtar düğmesiyle doldurur | `Ctrl+Shift+L`, `>sifre` |
+| **Adres kutusu yalnızca gerekince** (Windows ve macOS): yeni sekmede, etkin sekmeye tıklayınca ya da kısayolla sekmenin yerinde açılır. Site açıkken sekmede başlık ve alan adı görünür | `Ctrl+L` |
+| **Şifre kaydetme ve önerme** (Windows ve macOS): giriş yapınca kaydetmeyi sorar, sonra giriş alanına tıklayınca altında hesaplarını önerir | `Ctrl+Shift+L`, `>sifre` |
+| **Güçlü şifre önerme** (Windows ve macOS): kayıt ve şifre değiştirme formlarında; seçince yazar ve kaydeder | alana tıkla |
 | **Chrome'dan şifre alma** (Windows ve macOS); Edge, Brave, Firefox ve Safari'nin CSV dosyaları da olur | `>sifre-al` |
 | Sekmeleri sola alma | `Ctrl+B` |
 | Oturum: kapatıp açınca sekmeler geri gelir, tıklayana kadar yüklenmez | kendiliğinden |
@@ -161,8 +163,9 @@ Tüy'de zaten olan bir kayıt değişmez. Notlar, geçiş anahtarları (passkey)
 Nasıl korunur:
 
 - Hepsi veri klasöründeki `sifreler.bin` dosyasında şifreli durur (XChaCha20-Poly1305). Anahtarı işletim sistemi saklar: macOS'te Anahtar Zinciri'ndeki *Tüy Şifre Anahtarı*, Windows'ta kullanıcı oturumuna bağlı DPAPI. Yalnızca bu bilgisayarda açılır; anahtar kaybolursa şifreler geri gelmez.
-- Sayfa kendiliğinden doldurulmaz, sen isteyince doldurulur. Şifre yalnızca kaydedildiği siteye yazılır: alt alan adları ayrı sitedir, `https` şifresi `http` sayfasına yazılmaz.
-- Kopyalanan şifre bir dakika sonra panodan silinir. Gizli pencere doldurur ama kaydetmeyi sormaz.
+- Sayfa kendiliğinden doldurulmaz, sen seçince doldurulur. Aynı kuruluşun öteki alan adları (`giris.ornek.com` ile `ornek.com`) listede site adıyla önerilir ama seçmeden yazılmaz. `https` şifresi `http` sayfasına hiç yazılmaz.
+- Öneri listesini site değil Tüy çizer: site listeyi göremez, içindeki kullanıcı adlarını okuyamaz. Liste ayrı bir görünümdür ve yalnızca açıkken bellek tutar (Linux'ta yaklaşık 115 MB ölçüldü); seçim yapılınca hemen, kapanınca iki saniye sonra silinir.
+- Kopyalanan şifre bir dakika sonra panodan silinir. Gizli pencere doldurur ama kaydetmeyi sormaz, güçlü şifre önermez.
 - Şifreler panelinde *Göster* demek için bilgisayarın parolası sorulmaz. Bilgisayarını açık bırakırsan başında oturan herkes görebilir.
 - macOS'te paketler imzasız olduğu için her yeni sürümden sonra sistem bir kez anahtar için izin ister: Mac parolanı yazıp *Her Zaman İzin Ver* de.
 

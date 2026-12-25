@@ -52,9 +52,10 @@ kbd { font: inherit; font-size: 11.5px; color: var(--soluk); white-space: nowrap
 /* Üst çubuk */
 #ust { display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 7px; background: var(--yuzey); border-bottom: 1px solid var(--ince); flex: none; }
 [data-sistem=macos] #ust { padding-left: 82px; }
-#kutu { position: relative; flex: 1 1 320px; min-width: 210px; height: 32px; display: flex; align-items: center; background: var(--zemin); border: 1px solid var(--ince); border-radius: 9px; margin: 0 6px; overflow: hidden; }
-#kutu:hover { border-color: var(--cizgi); }
-#kutu:focus-within { border-color: var(--vurgu); min-width: 45%; }
+#ust-bosluk { flex: 1 0 6px; align-self: stretch; }
+#kutu { position: relative; flex: 0 .2 auto; width: min(600px, 46vw); min-width: 190px; height: 32px; display: flex; align-items: center; background: var(--zemin); border: 1px solid var(--cizgi); border-radius: 9px; margin: 0 3px; overflow: hidden; }
+#kutu:focus-within { border-color: var(--vurgu); }
+#ust > #kutu { flex: 1 1 320px; width: auto; max-width: 900px; margin: 0 6px; }
 #adres-kutusu { position: relative; flex: 1; min-width: 0; height: 100%; }
 #adres { width: 100%; height: 100%; min-height: 0; background: none; border: 0; padding: 0 6px 0 9px; }
 /* Odakta değilken alan adı öne çıkar, gerisi soluktur */
@@ -65,6 +66,7 @@ kbd { font: inherit; font-size: 11.5px; color: var(--soluk); white-space: nowrap
 #kilit { padding-left: 10px; display: flex; color: var(--soluk); }
 #kilit svg { width: 14px; height: 14px; }
 #kilit:empty { padding: 0; }
+#kutu #kutu-kapat { min-height: 20px; height: 20px; width: 20px; margin-right: 6px; border-radius: 5px; color: var(--soluk); } #kutu-kapat svg { width: 12px; height: 12px; }
 #kilit.kotu { color: var(--orta); }
 #yildiz { min-height: 26px; height: 26px; width: 28px; margin-right: 2px; color: var(--soluk); }
 #yildiz.dolu { color: var(--vurgu); } #yildiz.dolu svg { fill: currentColor; }
@@ -82,14 +84,19 @@ kbd { font: inherit; font-size: 11.5px; color: var(--soluk); white-space: nowrap
 #oneriler li:hover { background: var(--kabarik); }
 #oneriler li.secili { background: var(--hafif); } #oneriler li.secili svg, #oneriler li.secili b { color: var(--vurgu); }
 
-/* Sekmeler: adres çubuğuyla aynı satırda; çoğaldıkça önce onlar daralır. main.yan: solda */
-#sekmeler { display: flex; align-items: center; flex: 0 6 auto; min-width: 0; overflow: hidden; }
-.sekme { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; width: 176px; min-width: 34px; height: 32px; container-type: inline-size; padding: 0 5px 0 9px; margin: 0 1px; color: var(--soluk); border-radius: 8px; overflow: hidden; }
+/* Sekmeler bütün satırı kullanır; etkin olan daha geniştir ve site adını da gösterir. main > #sekmeler: solda */
+#sekmeler { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; margin-left: 5px; }
+.sekme { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; width: 200px; min-width: 34px; height: 32px; container-type: inline-size; padding: 0 5px 0 9px; margin: 0 1px; color: var(--soluk); border-radius: 8px; overflow: hidden; }
+/* Yan yana duran sönük sekmelerin arasında ince çizgi; etkin ya da üstünde durulan sekmenin yanında yok */
+#ust .sekme { position: relative; } #ust .sekme:not(.etkin) + .sekme:not(.etkin)::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 1px; background: var(--cizgi); } #ust .sekme:hover::before, #ust .sekme:hover + .sekme::before { opacity: 0; }
 .sekme:hover { background: color-mix(in srgb, var(--kabarik) 55%, transparent); color: var(--yazi); }
-.sekme.etkin { background: var(--kabarik); color: var(--yazi); min-width: 110px; }
+.sekme.etkin { background: var(--kabarik); color: var(--yazi); width: 340px; min-width: 180px; flex-shrink: .3; }
 .sekme img, .sekme > svg.simge, .donen { width: 16px; height: 16px; flex: none; }
 .sekme .ad { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sekme .ad, .sekme img { pointer-events: none; }
+/* Uzun alan adının sonu görünür: "banka.com.kotu.net" hangi site belli olsun */
+.sekme .alan { flex: 0 1 auto; max-width: 60%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; color: var(--soluk); font-size: 12px; } .sekme .alan.kotu { color: var(--orta); font-weight: 400; }
+.sekme.adsiz .ad { display: none; } .sekme.adsiz .alan { flex: 1; max-width: none; color: var(--yazi); font-size: inherit; }
 .sekme.uyuyor .ad, .sekme.uyuyor img, .sekme.uyuyor > svg { opacity: .5; }
 .sekme button[data-simge] { min-height: 20px; height: 20px; width: 20px; border-radius: 5px; color: var(--soluk); visibility: hidden; }
 .sekme:hover button[data-simge], .sekme.etkin button[data-simge] { visibility: visible; }
@@ -98,10 +105,11 @@ kbd { font: inherit; font-size: 11.5px; color: var(--soluk); white-space: nowrap
 .donen { border: 2px dotted var(--vurgu); border-radius: 50%; }
 #sekmeler > button { color: var(--soluk); }
 /* Yer kalmayınca etkin olmayan sekme yalnızca simgesiyle durur */
-@container (max-width: 74px) { .sekme .ad, .sekme button { display: none !important; } }
+@container (max-width: 74px) { .sekme .ad, .sekme button { display: none !important; } .sekme > :first-child { margin: 0 auto; } }
+@container (max-width: 210px) { .etkin .alan { max-width: none; flex: 1; } .etkin .ad:has(+ .alan) { display: none; } }
 main { flex: 1; min-height: 0; display: flex; }
-main > #sekmeler { flex: none; width: 214px; flex-direction: column; align-items: stretch; padding: 7px 5px; background: var(--yuzey); border-right: 1px solid var(--ince); overflow: auto; }
-main > #sekmeler .sekme { flex: none; width: auto; margin: 1px 0; }
+main > #sekmeler { flex: none; width: 214px; margin: 0; flex-direction: column; align-items: stretch; padding: 7px 5px; background: var(--yuzey); border-right: 1px solid var(--ince); overflow: auto; }
+main > #sekmeler .sekme { flex: none; width: auto; min-width: 0; margin: 1px 0; }
 main > #sekmeler > button { align-self: flex-start; margin-left: 2px; }
 
 /* Yerel ekranlar */
@@ -156,8 +164,11 @@ details pre { max-height: 180px; margin-top: 6px; }
 /* Sağ panel, çekmece ve alt şerit: sayfa bunlara yer açmak için daralır */
 #panel { flex: none; width: 320px; min-height: 0; background: var(--yuzey); border-left: 1px solid var(--ince); display: flex; flex-direction: column; padding: 8px; overflow: auto; }
 .panel-bas { display: flex; align-items: center; padding: 0 0 4px 9px; } .panel-bas b { flex: 1; font-weight: 600; }
-#panel-menu h2 { margin: 12px 9px 3px; }
-#panel-menu button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 3px 9px; text-align: left; }
+#menu-suz { width: calc(100% - 18px); margin: 2px 9px 6px; }
+#yakinlik { display: flex; align-items: center; gap: 2px; padding: 0 5px 0 9px; } #yakinlik span { flex: 1; } #yakinlik button { min-width: 30px; padding: 3px 8px; font-variant-numeric: tabular-nums; }
+#menu-listesi details { margin-top: 8px; } #menu-listesi summary { padding: 3px 9px; border-radius: 7px; color: var(--soluk); font-size: 12px; font-weight: 600; list-style: none; display: flex; align-items: center; justify-content: space-between; } #menu-listesi summary::-webkit-details-marker { display: none; }
+#menu-listesi summary::after { content: ""; width: 5px; height: 5px; margin-right: 4px; border: solid var(--soluk); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); } #menu-listesi details[open] > summary::after { transform: rotate(45deg); } #menu-listesi summary:hover { color: var(--yazi); }
+#menu-listesi button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 3px 9px; text-align: left; }
 #panel-not { flex: 1; border: 0; background: var(--zemin); }
 #panel-ram { padding: 0 9px; } #panel-ram .toplam { font-size: 30px; font-weight: 600; letter-spacing: -.02em; }
 .surec { position: relative; display: flex; justify-content: space-between; padding: 7px 0 8px; } .surec i { position: absolute; left: 0; bottom: 2px; height: 3px; border-radius: 2px; background: var(--vurgu); opacity: .7; }

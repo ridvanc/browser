@@ -10,6 +10,7 @@ mod fake;
 mod http;
 mod keys;
 mod logins;
+mod suggest;
 #[cfg(target_os = "macos")]
 mod menu;
 mod net;
@@ -69,6 +70,10 @@ pub enum Event {
     #[allow(dead_code)] // Linux'ta dosya penceresi yok
     Import(PathBuf),
     ForgetCopied,
+    /// Öneri listesinden (bkz. `suggest`)
+    Suggest(String),
+    /// Önerilen şifre alanlara yazıldı: (sekme, bilgi)
+    Made(u64, Box<vault::Login>),
     Title(u64, String),
     /// (sekme, bitti mi, adres)
     Loading(u64, bool, String),
@@ -144,6 +149,8 @@ pub struct Tab {
     console: Option<console::Log>,
     /// Sayfada giriş formu varsa bu sitede kullanılabilecek kayıtlı kullanıcı adları
     logins: Option<Vec<String>>,
+    /// Giriş düğmesine basıldığında formda yazan; sayfa değişirse kaydetmek için sorulur
+    candidate: Option<logins::Question>,
 }
 
 impl Tab {
@@ -172,6 +179,7 @@ impl Tab {
             net: None,
             console: None,
             logins: None,
+            candidate: None,
         }
     }
 
@@ -264,6 +272,7 @@ struct Desk {
     /// Sistem şifrelerin anahtarını vermedi
     vault_refused: bool,
     question: Option<logins::Question>,
+    suggest: Option<suggest::Suggestion>,
     /// Panoya konan şifre
     copied: Option<(String, Instant)>,
     /// İçe aktarılan, şifrelerin açık yazdığı dosya
@@ -356,6 +365,8 @@ pub fn run(arguments: &[String], private: bool) {
         Ok(window) => window,
         Err(error) => fatal(&format!("Pencere açılamadı: {error}")),
     };
+    #[cfg(windows)]
+    system::color_title_bar(&window, if settings.dark { [0x1f, 0x22, 0x29] } else { [0xff, 0xff, 0xff] });
     #[cfg(target_os = "macos")]
     let _menu = menu::install(&proxy);
 
@@ -540,6 +551,7 @@ impl Desk {
             vault: vault::Vault::new(&paths.data),
             vault_refused: false,
             question: None,
+            suggest: None,
             copied: None,
             imported: None,
             import_result: String::new(),
@@ -599,6 +611,8 @@ impl Desk {
         }
         self.active = id;
         self.find.clear();
+        // Sonradan kurulan ya da gösterilen sayfa listenin üstüne biner: her sekmede yenisi kurulur
+        self.suggest = None;
         self.wake(id);
         self.follow();
         self.place();
@@ -765,6 +779,7 @@ impl Desk {
             return;
         };
         let (of, url, js, blocker) = (tab.id, tab.url.clone(), tab.js, tab.blocker);
+        self.suggest = None;
         let mut others = Vec::new();
         for bounds in &bounds[..bounds.len() - 1] {
             let id = self.next_id;
@@ -806,6 +821,7 @@ impl Desk {
     fn place(&mut self) {
         let size = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
         let _ = self.ui.set_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: size.into() });
+        self.follow_suggestion();
         if self.capturing {
             return;
         }
@@ -833,6 +849,21 @@ impl Desk {
         }
     }
 
+    /// Etkin sayfanın penceredeki yeri (sol, üst, en, boy) ve yakınlığı
+    fn page_frame(&self) -> ([f64; 4], f64) {
+        let tab = self.current();
+        let (scale, bounds) = match self.compare.as_ref().filter(|c| c.tab == self.active) {
+            Some(_) => {
+                let (scale, columns) = self.column_bounds();
+                (scale, columns[columns.len() - 1])
+            }
+            None => (1.0, self.bounds(tab.map(|t| t.width).unwrap_or(0.0))),
+        };
+        let factor = self.window.scale_factor();
+        let (at, size) = (bounds.position.to_logical::<f64>(factor), bounds.size.to_logical::<f64>(factor));
+        ([at.x, at.y, size.width, size.height], scale * tab.map_or(1.0, |t| t.zoom))
+    }
+
     // --- RAM ---
 
     fn total_mb(&self) -> u64 {
@@ -842,6 +873,7 @@ impl Desk {
     fn measure(&mut self) {
         let mut views = vec![&self.ui];
         views.extend(self.tabs.iter().filter_map(|t| t.page.as_ref()).map(|p| &p.view));
+        views.extend(self.suggestion_view());
         let found: Vec<Process> = system::measure(&views);
         self.ram = found.into_iter().map(|p| (p.name, p.kb)).collect();
     }
@@ -880,6 +912,7 @@ impl Desk {
     fn tick(&mut self) {
         self.last_tick = Instant::now();
         self.forget_old_question();
+        self.drop_old_suggestion();
         for (id, port) in self.waiting.clone() {
             if system::is_listening(port) {
                 let url = self.tab(id).map(|t| t.url.clone()).unwrap_or_default();
@@ -1002,6 +1035,9 @@ impl Desk {
             Event::Login(id, url, text) => self.login_said(id, &url, &text),
             Event::Import(path) => self.import_logins(path),
             Event::ForgetCopied => self.forget_copied(false),
+            Event::Suggest(text) => self.suggestion_said(&text),
+            Event::Made(id, login) if id == self.active => self.made_said(*login),
+            Event::Made(..) => {}
             Event::Title(id, title) => {
                 let private = self.private;
                 let Some(tab) = self.tab(id) else { return };
@@ -1120,6 +1156,7 @@ impl Desk {
                 }
             }
             Event::Tick => {
+                self.drop_old_suggestion();
                 self.measure();
                 self.sleep_by(self.settings.limits, self.total_mb());
             }
@@ -1154,6 +1191,11 @@ impl Desk {
         }
         tab.dirty = false;
         tab.logins = None;
+        self.login_went_through(id);
+        if id == self.active {
+            self.suggest = None;
+        }
+        let Some(tab) = self.tab(id) else { return };
         if url.is_empty() || url == "about:blank" {
             return;
         }
@@ -1349,7 +1391,8 @@ impl Desk {
             }
             "sifre-yanit" => self.answer_question(&text(1), Some(&text(2))),
             "sifre-listele" => self.show_logins(),
-            "sifre-doldur" => self.fill_login(parts.get(1).and_then(|v| v.as_str())),
+            "sifre-doldur" => self.fill_login(Some((text(1).as_str(), text(2).as_str())).filter(|_| parts.len() > 2)),
+            "oneri-kapat" => self.hide_suggestion(),
             "sifre-yap" => self.login_action(&text(1), &text(2), &text(3)),
             "sifre-sor-yine" => self.ask_again(&text(1)),
             "sifre-al" => self.choose_import(),
@@ -2233,6 +2276,7 @@ impl Desk {
             "gizli": self.private,
             "ayar": { "js": tab.js, "engelleyici": tab.blocker && self.settings.blocker, "mobil": tab.mobile, "gece": tab.night, "uyanik": tab.keep_awake },
             "genislik": tab.width,
+            "yakinlik": (tab.zoom * 100.0).round(),
             // Her sütun: genişlik, soldan uzaklık, ekrandaki en
             "kiyas": self.compare.as_ref().map(|_| columns(self.area().2).1.iter().zip(SIDE_BY_SIDE).map(|(c, w)| json!([w, c.0, c.1])).collect::<Value>()),
             "yan": self.side,
@@ -2291,6 +2335,7 @@ impl Desk {
             "yanit": self.answer,
             "renk": self.color,
             "sifre": self.login_state(),
+            "pencere": self.window.inner_position().map(|at| json!([at.x, at.y, self.window.scale_factor()])).unwrap_or_default(),
             "kiyas": self.compare.as_ref().map(|c| c.others.len() + 1),
             "sahte": self.fakes.iter().map(|rule| rule.json()).collect::<Value>(),
         })
