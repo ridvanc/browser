@@ -156,6 +156,8 @@ Windows ve macOS sürümünde. Chrome'daki şifrelerini almak için:
 
 Tüy'de zaten olan bir kayıt değişmez. Notlar, geçiş anahtarları (passkey) ve telefon uygulamalarının şifreleri alınmaz.
 
+![Şifreler paneli](docs/sifreler.png)
+
 Nasıl korunur:
 
 - Hepsi veri klasöründeki `sifreler.bin` dosyasında şifreli durur (XChaCha20-Poly1305). Anahtarı işletim sistemi saklar: macOS'te Anahtar Zinciri'ndeki *Tüy Şifre Anahtarı*, Windows'ta kullanıcı oturumuna bağlı DPAPI. Yalnızca bu bilgisayarda açılır; anahtar kaybolursa şifreler geri gelmez.
