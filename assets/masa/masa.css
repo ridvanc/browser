@@ -68,6 +68,8 @@ kbd { font: inherit; font-size: 11.5px; color: var(--soluk); white-space: nowrap
 #kilit.kotu { color: var(--orta); }
 #yildiz { min-height: 26px; height: 26px; width: 28px; margin-right: 2px; color: var(--soluk); }
 #yildiz.dolu { color: var(--vurgu); } #yildiz.dolu svg { fill: currentColor; }
+#anahtar { flex: none; display: flex; align-items: center; gap: 5px; min-height: 24px; height: 24px; max-width: 190px; margin-right: 2px; padding: 0 9px 0 7px; border-radius: 6px; background: color-mix(in srgb, var(--vurgu) 16%, transparent); color: var(--vurgu); font-size: 12px; }
+#anahtar[hidden] { display: none; } #anahtar:hover { background: color-mix(in srgb, var(--vurgu) 28%, transparent); } #anahtar svg { flex: none; width: 14px; height: 14px; } #anahtar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Yükleniyor işaretleri bilerek durağan: ölçümde dönen simge arayüze 6 sekmede yaklaşık 25 MB ekledi */
 #ilerleme { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--vurgu); }
 
@@ -160,6 +162,14 @@ details pre { max-height: 180px; margin-top: 6px; }
 #panel-ram { padding: 0 9px; } #panel-ram .toplam { font-size: 30px; font-weight: 600; letter-spacing: -.02em; }
 .surec { position: relative; display: flex; justify-content: space-between; padding: 7px 0 8px; } .surec i { position: absolute; left: 0; bottom: 2px; height: 3px; border-radius: 2px; background: var(--vurgu); opacity: .7; }
 #panel-ram p { color: var(--soluk); margin: 12px 0; }
+/* Şifreler */
+#panel-sifre { padding: 2px 9px 9px; } #panel-sifre h2 { margin: 14px 0 4px; } #sifre-suz { width: 100%; } #sifre-ust:not(:empty) { margin-bottom: 14px; }
+#panel-sifre p { margin: 10px 0; color: var(--soluk); overflow-wrap: anywhere; } #panel-sifre p.kotu { color: var(--kotu); } #panel-sifre p.sonuc { color: var(--yazi); }
+#panel-sifre ol { margin: 6px 0 12px; padding-left: 18px; color: var(--soluk); } #panel-sifre li { margin: 5px 0; } #panel-sifre li code { font-size: 11.5px; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+.sifre { margin: 0 -9px; border-radius: 8px; } .sifre.acik { background: var(--zemin); padding-bottom: 9px; margin-bottom: 4px; }
+.sifre-bas { display: block; width: 100%; padding: 5px 9px; text-align: left; } .sifre-bas > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sifre-bas b { font-weight: 500; } .sifre-bas small { color: var(--soluk); font-size: 12px; }
+.sifre-deger { display: block; margin: 2px 9px 8px; font: 12.5px var(--sabit); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; } .sifre .satir { flex-wrap: wrap; gap: 5px; margin: 0 9px; } .sifre .satir button { min-height: 26px; padding: 2px 9px; font-size: 12px; }
+.sorulmaz { display: flex; align-items: center; gap: 8px; padding: 2px 0; } .sorulmaz span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sorulmaz button { min-height: 24px; padding: 1px 9px; font-size: 12px; }
 
 #cekmece { position: relative; flex: none; height: var(--boy, 270px); min-height: 0; background: var(--yuzey); border-top: 1px solid var(--cizgi); }
 #tutamak { position: absolute; z-index: 1; top: -1px; left: 0; right: 0; height: 6px; cursor: ns-resize; } #tutamak:hover, #tutamak.tutuldu { background: var(--vurgu); height: 2px; box-shadow: 0 4px 0 transparent; }
@@ -234,7 +244,8 @@ details pre { max-height: 180px; margin-top: 6px; }
 #cubuk #sahte-gosterge { color: var(--orta); }
 
 #alt { position: relative; z-index: 2; flex: none; background: var(--yuzey); border-top: 1px solid var(--ince); }
-#alt > div { border-bottom: 1px solid var(--ince); padding: 5px 12px; min-height: 40px; display: flex; align-items: center; gap: 8px; }
+#alt > div, #sifre-sor { border-bottom: 1px solid var(--ince); padding: 5px 12px; min-height: 40px; display: flex; align-items: center; gap: 8px; }
+#sifre-sor { flex-wrap: wrap; } #sifre-sor[hidden] { display: none; } #sifre-ad { flex: 0 1 230px; min-width: 120px; }
 #bul-metin { width: 280px; } #sor span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #bildirim { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; user-select: text; -webkit-user-select: text; }
 #alt > #bildirim.ustte { position: absolute; left: 0; right: 0; bottom: 100%; border-top: 1px solid var(--cizgi); background: var(--kabarik); }

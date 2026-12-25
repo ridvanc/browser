@@ -15,6 +15,7 @@ const SIMGELER = {
   not: "M4 2.5h5.5L12.5 5.5v8H4ZM6 8h4.5M6 10.5h3", bellek: "M4.5 4.5h7v7h-7ZM6.5 2v2.5M9.5 2v2.5M6.5 11.5V14M9.5 11.5V14M2 6.5h2.5M2 9.5h2.5M11.5 6.5H14M11.5 9.5H14",
   komut: "m3 4 4 4-4 4M8.5 12.5H13", kalkan: "M8 2l5 1.800v3.700c0 3-2 5.200-5 6.5-3-1.300-5-3.5-5-6.5V3.800Z", telefon: "M5 2h6v12H5ZM7.300 12h1.400", betik: "m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5l3.5 3.5-3.5 3.5",
   cop: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5", isaret: "m6 3.5 4.5 4.5L6 12.5", konsol: "M2.5 3.5h11v9h-11ZM5 6.5 6.5 8 5 9.5M8 10h3", depo: "M3 4.5C3 3.4 5.2 2.5 8 2.5s5 .9 5 2-2.2 2-5 2-5-.9-5-2ZM3 4.5v7c0 1.1 2.2 2 5 2s5-.9 5-2v-7M3 8c0 1.1 2.2 2 5 2s5-.9 5-2",
+  anahtar: "M10.500 2a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7ZM8 8l-5.500 5.500M4.500 11.500l1.700 1.700M11.300 4.700v.1",
   ara: "M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM10.5 10.5 13.5 13.5", saat: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5v3l2 1.5", sekme: "M2.5 4h4l1 2h6v7h-11Z",
 };
 function simge(ad) {
@@ -128,19 +129,21 @@ if (mac) {
 }
 
 // --- Sağ panel ---
-const PANELLER = { menu: "Menü", ram: "RAM dökümü", not: "Not defteri" };
+const PANELLER = { menu: "Menü", ram: "RAM dökümü", not: "Not defteri", sifre: "Şifreler" };
 function panelAc(ad) {
   panel = ad;
   $("panel").hidden = !ad;
   $("panel-adi").textContent = PANELLER[ad] || "";
   for (const biri in PANELLER) $("panel-" + biri).hidden = biri !== ad;
   if (ad === "not") $("panel-not").focus();
+  sifrePaneli(ad === "sifre");
   if (durum) panelCiz();
   cubukSec();
   olc();
 }
 // Burada adı geçmeyen komut "Diğer"e düşer
 const GRUPLAR = {
+  "Şifreler": ["sifre", "doldur", "sifre-al"],
   "Sayfa": ["bul", "oku", "gece", "ekran", "yazdir", "kaynak", "temizle", "cerez ", "yerel "],
   "Geliştirme": ["ag", "konsol", "depo", "api", "istek ", "ortam ", "sahte", "not", "mobil", "genislik ", "yan-yana", "izle ", "renk", "js", "resim"],
   "Bellek ve engelleme": ["ram", "uyut", "uyanik", "engelleyici", "engelle"],
@@ -185,6 +188,90 @@ $("panel-not").addEventListener("input", () => {
   notZamani = setTimeout(notKaydet, 600);
 });
 $("panel-not").addEventListener("blur", notKaydet);
+
+// --- Şifreler: liste şifresiz gelir, şifrenin kendisi yalnızca istenince ---
+const SIFRE_EN_COK = 200; // binlerce satır çizilmesin
+let sifreler = null;
+let sifreAcik = ""; // düğmeleri görünen kayıt
+function sifrePaneli(acik) {
+  sifreAcik = "";
+  if (acik) {
+    yolla("sifre-listele");
+    $("sifre-suz").focus();
+  } else if (sifreler) {
+    sifreler = null;
+    $("sifre-suz").value = "";
+    $("sifre-listesi").replaceChildren();
+    $("sifre-alt").replaceChildren();
+    $("sifre-ust").replaceChildren();
+  }
+}
+const siteAdi = (site) => site.replace(/^http:\/\/(?=(localhost|127\.|\[::1\]|[^/:]*\.localhost))/, "").replace(/^https:\/\/(www\.)?/, "");
+function dugme(yazi, is, sinif = "ikincil") {
+  const el = kur("button", sinif, yazi);
+  el.type = "button";
+  el.addEventListener("click", is);
+  return el;
+}
+function sifreSatiri([site, ad, burada]) {
+  const kimlik = JSON.stringify([site, ad]);
+  const bas = kur("button", "sifre-bas", kur("b", "", siteAdi(site)), kur("small", "", ad || "kullanıcı adı yok"));
+  const el = kur("div", "sifre", bas);
+  el.dataset.kimlik = kimlik;
+  bas.addEventListener("click", () => {
+    sifreAcik = sifreAcik === kimlik ? "" : kimlik;
+    sifreCiz();
+  });
+  if (sifreAcik !== kimlik) return el;
+  el.classList.add("acik");
+  const yap = (is) => () => yolla("sifre-yap", is, site, ad);
+  const sil = dugme("Sil", () => (sil.dataset.emin ? yolla("sifre-yap", "sil", site, ad) : ((sil.dataset.emin = 1), (sil.textContent = "Silinsin mi?"))));
+  el.append(
+    kur("code", "sifre-deger", "••••••••"),
+    kur("div", "satir", ...(burada ? [dugme("Doldur", () => yolla("sifre-doldur", ad), "birincil")] : []), dugme("Şifreyi kopyala", yap("kopyala")), dugme("Göster", yap("goster")), ...(ad ? [dugme("Adı kopyala", yap("ad-kopyala"))] : []), sil),
+  );
+  return el;
+}
+function sifreCiz() {
+  if (!sifreler) return;
+  const kelimeler = $("sifre-suz").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const uyan = sifreler.kayitlar.filter(([site, ad]) => kelimeler.every((k) => `${site} ${ad}`.toLowerCase().includes(k)));
+  const sirali = uyan.sort((a, b) => siteAdi(a[0]).localeCompare(siteAdi(b[0]), "tr") || a[1].localeCompare(b[1], "tr"));
+  const burada = sirali.filter((k) => k[2]);
+  const oteki = sirali.filter((k) => !k[2]);
+  const bolum = (baslik, liste) => (liste.length ? [kur("h2", "", baslik), ...liste.map(sifreSatiri)] : []);
+  const bos = !sifreler.kayitlar.length;
+  $("sifre-suz").hidden = bos;
+  $("sifre-listesi").replaceChildren(
+    ...(sifreler.hata ? [kur("p", "kotu", sifreler.hata)] : []),
+    ...bolum("Bu site", burada),
+    ...bolum(burada.length ? "Öteki siteler" : `${oteki.length} kayıt`, oteki.slice(0, SIFRE_EN_COK)),
+    ...(oteki.length > SIFRE_EN_COK ? [kur("p", "", `${oteki.length - SIFRE_EN_COK} kayıt daha var, bulmak için ara.`)] : []),
+    ...(!bos && !uyan.length ? [kur("p", "", "Aramaya uyan kayıt yok.")] : []),
+    ...(bos && !sifreler.hata ? [kur("p", "", "Kayıtlı şifre yok. Bir siteye giriş yapınca kaydetmek isteyip istemediğin sorulur.")] : []),
+  );
+  $("sifre-ust").replaceChildren(
+    ...(sifreler.sonuc ? [kur("p", "sonuc", sifreler.sonuc)] : []),
+    ...(sifreler.dosya ? [kur("p", "kotu", `“${sifreler.dosya}” dosyasında bütün şifrelerin açık yazıyor.`), dugme("Dosyayı kalıcı olarak sil", () => yolla("sifre-dosya-sil"), "birincil")] : []),
+  );
+  const adimlar = kur("ol", "", kur("li", "", "Chrome'da ", kur("code", "", "chrome://password-manager/settings"), " adresini aç."), kur("li", "", "“Şifreleri dışa aktar” ile dosyayı indir."), kur("li", "", "Aşağıdaki düğmeyle o dosyayı seç."));
+  $("sifre-alt").replaceChildren(
+    kur("h2", "", "Chrome'dan al"),
+    adimlar,
+    dugme("Şifre dosyası seç…", () => yolla("sifre-al"), bos ? "birincil" : "ikincil"),
+    ...(sifreler.sorma.length ? [kur("h2", "", "Sorulmayan siteler"), ...sifreler.sorma.map((site) => kur("div", "sorulmaz", kur("span", "", siteAdi(site)), dugme("Yine sor", () => yolla("sifre-sor-yine", site))))] : []),
+  );
+}
+$("sifre-suz").addEventListener("input", sifreCiz);
+$("anahtar").addEventListener("click", () => yolla("sifre-doldur"));
+$("sifre-sor").addEventListener("submit", (event) => (event.preventDefault(), yolla("sifre-yanit", "kaydet", $("sifre-ad").value)));
+for (const el of $("sifre-sor").querySelectorAll("[data-yanit]")) el.addEventListener("click", () => yolla("sifre-yanit", el.dataset.yanit, ""));
+function anahtarCiz() {
+  const adlar = durum.sifre || [];
+  $("anahtar").hidden = !adlar.length;
+  $("anahtar").replaceChildren(simge("anahtar"), kur("span", "", adlar.length > 1 ? `${adlar.length} hesap` : adlar[0] || "Doldur"));
+  $("anahtar").title = `Kayıtlı şifreyi doldur (${tus("Ctrl+Shift+L")})`;
+}
 
 // --- Alt çubuk: sık kullanılanlar ve bu sekmenin ayarları ---
 const SOL = [["ag", "ag", "Ağ", "Ağ izleyici", "Ctrl+Shift+E"], ["konsol", "konsol", "Konsol", "Konsol", "Ctrl+Shift+J"], ["depo", "depo", "Depo", "Çerezler ve sayfa depoları", "Ctrl+Shift+D"], ["api", "api", "API", "API istemcisi", "Ctrl+E"], ["not", "not", "Not", "Not defteri", "Ctrl+J"], ["komut", "komut", "Komut", "Komutlar", "Ctrl+K"]];
@@ -841,6 +928,8 @@ window.tuy = {
     if (degisti("etkin", "adres") && (degisti("etkin") || document.activeElement !== adres)) adresYaz(yeni.adres);
     if (degisti("etkin", "tur", "adres")) kilitCiz();
     if (degisti("etkin", "tur")) $("bul").hidden = true;
+    if (degisti("sifre")) anahtarCiz();
+    if (panel === "sifre" && once && degisti("etkin", "adres")) yolla("sifre-listele");
     for (const tur of ["bos", "api", "hata", "metin"]) $(tur).hidden = yeni.tur !== tur;
     if (yeni.tur === "bos" && degisti("tur", "sunucular", "yer_imleri", "ziyaretler", "ram", "gizli")) bosCiz();
     if (yeni.tur === "metin" && degisti("etkin", "metin")) $("metin").firstElementChild.textContent = yeni.metin;
@@ -897,6 +986,29 @@ window.tuy = {
     $("sor").firstElementChild.textContent = `Bu sayfa başka bir uygulama açmak istiyor: ${url}`;
     $("sor").hidden = false;
     olc();
+  },
+  sifreSor(soru) {
+    $("sifre-sor").hidden = !soru;
+    if (soru) {
+      const [site, ad, degisti] = soru;
+      $("sifre-sor").firstElementChild.textContent = degisti ? `${site} şifresi değişti, güncellensin mi?` : `${site} şifresi kaydedilsin mi?`;
+      $("sifre-ad").value = ad;
+      $("sifre-sor").querySelector(".birincil").textContent = degisti ? "Güncelle" : "Kaydet";
+    }
+    olc();
+  },
+  sifreler(yeni) {
+    if (panel !== "sifre") return;
+    sifreler = yeni;
+    sifreCiz();
+  },
+  sifreAc() {
+    if (panel !== "sifre") panelAc("sifre");
+  },
+  sifreGoster([site, ad, sifre]) {
+    const kimlik = JSON.stringify([site, ad]);
+    const el = [...$("sifre-listesi").querySelectorAll(".sifre")].find((s) => s.dataset.kimlik === kimlik)?.querySelector(".sifre-deger");
+    if (el) el.textContent = sifre;
   },
   sahteler(yeni) {
     sahteler = yeni;

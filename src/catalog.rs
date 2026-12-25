@@ -25,6 +25,9 @@ pub const LIST: &[(&str, &str, &str)] = &[
     ("kaynak", "Sayfa kaynağı", "Ctrl+U"),
     ("cerez ", "Çerez koy: ad=değer", ""),
     ("yerel ", "localStorage'a yaz: ad=değer", ""),
+    ("sifre", "Şifreler", ""),
+    ("doldur", "Kayıtlı şifreyi doldur", "Ctrl+Shift+L"),
+    ("sifre-al", "Chrome'dan şifre al", ""),
     ("temizle", "Bu sitenin çerez ve verisini sil", ""),
     ("ram", "RAM dökümü", "Ctrl+M"),
     ("uyut", "Diğer sekmeleri uyut", ""),
@@ -51,7 +54,7 @@ pub const LIST: &[(&str, &str, &str)] = &[
 
 /// Linux arayüzünde (GTK) henüz olmayan komutlar.
 #[cfg(any(gtk, test))]
-pub const NOT_ON_GTK: &[&str] = &["ag", "konsol", "depo", "cerez", "yerel", "istek", "ortam", "sahte", "yan-yana", "guncelle"];
+pub const NOT_ON_GTK: &[&str] = &["ag", "konsol", "depo", "cerez", "yerel", "istek", "ortam", "sahte", "yan-yana", "guncelle", "sifre", "doldur", "sifre-al"];
 
 /// Yardım metninden verilen komutların satırlarını çıkarır.
 pub fn without(help: &str, commands: &[&str]) -> String {

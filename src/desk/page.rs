@@ -12,6 +12,7 @@ use tao::window::Window;
 use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
 
 const TRACKER: &str = include_str!("../../assets/takip.js");
+const LOGIN: &str = include_str!("../../assets/masa/giris.js");
 const PAGE: &str = include_str!("../../assets/masa/sayfa.js");
 const JSON_VIEW: &str = include_str!("../../assets/json.js");
 
@@ -81,6 +82,7 @@ impl Host {
             .builder()
             .with_bounds(bounds)
             .with_initialization_script_for_main_only(tracker(), false)
+            .with_initialization_script_for_main_only(LOGIN.to_string(), true)
             .with_initialization_script(PAGE.replace("/*JSON*/", JSON_VIEW));
         if tab.mobile {
             builder = builder.with_user_agent(MOBILE_AGENT);
@@ -101,8 +103,12 @@ impl Host {
                 text if text.starts_with("govde:") => 1024 * 1024,
                 _ => 4096,
             };
-            if request.body().len() < limit {
-                post(Event::Page(id, request.body().clone()));
+            let text = request.body();
+            if text.len() >= limit {
+            } else if text == "giris" || text.starts_with("sifre:") {
+                post(Event::Login(id, request.uri().to_string(), text.clone()));
+            } else {
+                post(Event::Page(id, text.clone()));
             }
         });
         let post = send(proxy);

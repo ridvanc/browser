@@ -130,6 +130,8 @@ Sonuç panoya da kopyalanır.
 | Sayfanın tamamını PNG olarak kaydetme | `>ekran` |
 | Kısa aramalar | `gh webkit`, `mdn flexbox`, `npm vite`, `so rust lifetime` |
 | Yer imi, sayfada bul, kapatılan sekmeyi geri açma | `Ctrl+D`, `Ctrl+F`, `Ctrl+Shift+T` |
+| **Şifre kaydetme ve doldurma** (Windows ve macOS): giriş yapınca sorar, sonra adres çubuğundaki anahtar düğmesiyle doldurur | `Ctrl+Shift+L`, `>sifre` |
+| **Chrome'dan şifre alma** (Windows ve macOS); Edge, Brave, Firefox ve Safari'nin CSV dosyaları da olur | `>sifre-al` |
 | Sekmeleri sola alma | `Ctrl+B` |
 | Oturum: kapatıp açınca sekmeler geri gelir, tıklayana kadar yüklenmez | kendiliğinden |
 
@@ -144,6 +146,24 @@ Sonuç panoya da kopyalanır.
 
 ![Sekmeler solda](docs/yan-sekmeler.png)
 
+## Şifreler
+
+Windows ve macOS sürümünde. Chrome'daki şifrelerini almak için:
+
+1. Chrome'da `chrome://password-manager/settings` adresini aç, **Şifreleri dışa aktar** de. Bir `.csv` dosyası iner.
+2. Tüy'de `>sifre-al` yaz, o dosyayı seç.
+3. Şifreler o dosyada açık yazar. Aktarma bitince çıkan **Dosyayı kalıcı olarak sil** düğmesine bas.
+
+Tüy'de zaten olan bir kayıt değişmez. Notlar, geçiş anahtarları (passkey) ve telefon uygulamalarının şifreleri alınmaz.
+
+Nasıl korunur:
+
+- Hepsi veri klasöründeki `sifreler.bin` dosyasında şifreli durur (XChaCha20-Poly1305). Anahtarı işletim sistemi saklar: macOS'te Anahtar Zinciri'ndeki *Tüy Şifre Anahtarı*, Windows'ta kullanıcı oturumuna bağlı DPAPI. Yalnızca bu bilgisayarda açılır; anahtar kaybolursa şifreler geri gelmez.
+- Sayfa kendiliğinden doldurulmaz, sen isteyince doldurulur. Şifre yalnızca kaydedildiği siteye yazılır: alt alan adları ayrı sitedir, `https` şifresi `http` sayfasına yazılmaz.
+- Kopyalanan şifre bir dakika sonra panodan silinir. Gizli pencere doldurur ama kaydetmeyi sormaz.
+- Şifreler panelinde *Göster* demek için bilgisayarın parolası sorulmaz. Bilgisayarını açık bırakırsan başında oturan herkes görebilir.
+- macOS'te paketler imzasız olduğu için her yeni sürümden sonra sistem bir kez anahtar için izin ister: Mac parolanı yazıp *Her Zaman İzin Ver* de.
+
 ## Ayarlar ve veriler
 
 `>ayarlar` komutu ayar dosyasını açar; her satırın açıklaması içindedir.
@@ -154,11 +174,12 @@ Sonuç panoya da kopyalanır.
 | Windows | `%APPDATA%\Tuy` | `%LOCALAPPDATA%\Tuy` |
 | macOS | `~/Library/Application Support/Tuy` | aynı klasör |
 
-API istemcisi son isteği, içindeki belirteçle birlikte veri klasöründe `son-istek.sh` dosyasına yazar. Kayıtlı istekler `istekler.json`, değişkenler `degiskenler.txt` dosyasındadır; belirteci değişkene koyarsan istek dosyalarında yalnızca adı durur. Dosyalar şifrelenmez. Gizli pencere geçmişi, oturumu ve isteği kaydetmez. Çerezler de aynı klasördedir; yalnızca macOS onları kendi WebKit klasöründe tutar.
+API istemcisi son isteği, içindeki belirteçle birlikte veri klasöründe `son-istek.sh` dosyasına yazar. Kayıtlı istekler `istekler.json`, değişkenler `degiskenler.txt` dosyasındadır; belirteci değişkene koyarsan istek dosyalarında yalnızca adı durur. Bu dosyalar şifrelenmez. Gizli pencere geçmişi, oturumu ve isteği kaydetmez. Çerezler de aynı klasördedir; yalnızca macOS onları kendi WebKit klasöründe tutar.
 
 ## Bilinen sınırlar
 
-- Tarayıcı eklentisi, eşitleme ve parola yöneticisi yok.
+- Tarayıcı eklentisi ve eşitleme yok. Linux (GTK) sürümünde şifre kaydetme yok.
+- Şifre kaydetme ve doldurma sayfanın içine gömülü (iframe) giriş formlarında ve ayrı açılan küçük giriş pencerelerinde çalışmaz.
 - Uyuyan sekme uyanınca sayfa yeniden yüklenir; kaydedilmemiş uygulama durumu kaybolabilir. O sekmede `>uyanik` komutunu kullan.
 - Windows ve macOS'te uyanan sekmenin geri/ileri geçmişi silinmiş olur ve `>resim` komutu yoktur.
 - Sahte yanıt service worker'ın, `<script>` ve `<img>` etiketlerinin istediklerini kapsamaz.

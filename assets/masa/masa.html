@@ -18,6 +18,7 @@
       <input id="adres" spellcheck="false" autocomplete="off" placeholder="Adres, arama, :3000 ya da &gt;komut">
       <span id="adres-gosterim"></span>
     </div>
+    <button id="anahtar" title="Kayıtlı şifreyi doldur" hidden></button>
     <button id="yildiz" data-simge="yildiz" title="Yer imi"></button>
     <i id="ilerleme" hidden></i>
   </div>
@@ -84,6 +85,12 @@
     <div class="panel-bas"><b id="panel-adi"></b><button id="panel-kapat" data-simge="kapat" title="Kapat (Esc)"></button></div>
     <div id="panel-menu" hidden></div>
     <div id="panel-ram" hidden></div>
+    <div id="panel-sifre" hidden>
+      <div id="sifre-ust"></div>
+      <input id="sifre-suz" spellcheck="false" autocomplete="off" placeholder="Site ya da kullanıcı adı ara">
+      <div id="sifre-listesi"></div>
+      <div id="sifre-alt"></div>
+    </div>
     <textarea id="panel-not" hidden spellcheck="false" placeholder="Kendiliğinden kaydedilir"></textarea>
   </aside>
 </main>
@@ -155,6 +162,7 @@
 </section>
 <footer id="alt">
   <div id="sor" hidden><span></span><button class="birincil" id="sor-ac">Aç</button><button id="sor-kapat">Vazgeç</button></div>
+  <form id="sifre-sor" hidden autocomplete="off"><span></span><input id="sifre-ad" spellcheck="false" autocomplete="off" placeholder="Kullanıcı adı" title="Kullanıcı adı"><button class="birincil">Kaydet</button><button type="button" data-yanit="hayir">Şimdi değil</button><button type="button" data-yanit="asla">Bu sitede sorma</button></form>
   <div id="bul" hidden>
     <input id="bul-metin" spellcheck="false" autocomplete="off" placeholder="Sayfada bul">
     <button id="bul-onceki" data-simge="yukari" title="Önceki"></button>

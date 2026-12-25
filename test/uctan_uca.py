@@ -28,6 +28,8 @@ SAYFALAR = {
     "/konsol": "<title>Konsol</title><script>console.log('%s kez', 3, {a: 1});console.warn('dikkat');setTimeout(()=>{document.title='Konsol bitti';throw new Error('patladi')},200)</script><img src=/yok.png>",
     "/sahte": "<title>.</title><script>fetch('/api').then(y=>y.json()).then(v=>{const x=new XMLHttpRequest();x.open('POST','/gonder');x.onload=()=>document.title=v.ad+' '+x.status+' '+x.responseText;x.send('a')})</script>",
     "/genis": "<title>Genis</title><meta name=viewport content='width=device-width'><script>onload=()=>fetch('/olcu/'+innerWidth)</script><style>html{height:100%;background:#336699}</style><script>onclick=()=>fetch('/tik')</script><p>genişlik",
+    "/giris": "<title>Giris</title><form action=/girildi><input name=ad value=ali><input type=password name=sifre autofocus oninput=\"document.title='doldu '+value\"><button>Gir</button></form>",
+    "/girildi": "<title>Girildi</title>",
     "/bag": "<title>Bag</title><a id=a href='/uzun' target=_blank>aç</a><script>a.focus()</script>",
 }
 istekler = []
@@ -106,6 +108,14 @@ open(os.path.join(ayar, "engelle.txt"), "w").write("reklam.localhost\n")
 veri = {"Windows": os.path.join(ev, "Local", "Tuy"), "Darwin": ayar}.get(SISTEM, os.path.join(ev, "data", "tuy"))
 os.makedirs(veri, exist_ok=True)
 gunluk = open(os.path.join(ev, "gunluk.txt"), "wb")
+# Mac'te şifre anahtarı Anahtar Zinciri'nde durur: gerçek bir kullanıcının zincirine dokunmamak için yalnızca GitHub'ın makinesinde denenir
+SIFRE_DENE = SISTEM != "Darwin" or os.environ.get("GITHUB_ACTIONS") == "true"
+if SISTEM == "Darwin" and SIFRE_DENE:
+    os.makedirs(os.path.join(ev, "Library", "Keychains"), exist_ok=True)
+    os.makedirs(os.path.join(ev, "Library", "Preferences"), exist_ok=True)
+    zincir = os.path.join(ev, "Library", "Keychains", "login.keychain-db")
+    for is_ in (["create-keychain", "-p", "deneme", zincir], ["default-keychain", "-d", "user", "-s", zincir], ["list-keychains", "-d", "user", "-s", zincir], ["unlock-keychain", "-p", "deneme", zincir]):
+        subprocess.run(["security", *is_], env=ortam, timeout=20)
 sonuclar = []
 
 
@@ -203,6 +213,49 @@ def tikla(x, y):
         for olay in (5, 1, 2):  # oynat, bas, bırak
             cg.CGEventPost(0, cg.CGEventCreateMouseEvent(None, olay, Nokta(x, y), 0))
             time.sleep(0.4)
+
+
+def sifreler():
+    """Şifre kaydetme, doldurma ve Chrome dosyası. İlk hatada durur: sistem anahtarı vermiyorsa gerisi de çalışmaz."""
+    global surec
+
+    def sart(ad, kosul, sure=8):
+        if not bekle("şifre: " + ad, kosul, sure):
+            raise RuntimeError(f"şifre denemesi durdu: {ad}")
+
+    def giris_ac(kayit):
+        tuy(kok + "/giris")
+        sart(f"giriş formunda {kayit} kayıt", lambda: durum()["sifre"]["sayfada"] == kayit)
+
+    giris_ac(0)
+    if SISTEM == "Linux":
+        # Odağı almak için konsol açılır, sayfaya tıklanır, sonra alan seçilir
+        for _ in range(2):
+            tuy(">konsol document.querySelector('[name=sifre]').focus()")
+            subprocess.run(["xdotool", "mousemove", "600", "400", "click", "1"])
+        tuy(">konsol document.querySelector('[name=sifre]').focus()")
+        time.sleep(0.5)
+    yaz("gizli1")
+    enter()
+    sart("giriş yapınca soruyor", lambda: durum()["sifre"]["soru"] and etkin()["baslik"] == "Girildi")
+    resim("14-sifre-sorusu")
+    tuy(">sifre-kaydet")
+    kasa = os.path.join(veri, "sifreler.bin")
+    sart("dosyaya şifreli yazılıyor", lambda: b"gizli1" not in open(kasa, "rb").read() and not durum()["sifre"]["soru"])
+
+    # Yeni açılan program anahtarı sistemden almalı
+    tuy(">cik")
+    surec.wait(15)
+    surec = subprocess.Popen([PROGRAM, kok + "/giris"], env=ortam, stdout=gunluk, stderr=gunluk)
+    sart("yeniden açılınca bulunuyor", lambda: durum()["sifre"]["sayfada"] == 1, 40)
+    tuy(">doldur")
+    sart("dolduruluyor", lambda: etkin()["baslik"] == "doldu gizli1")
+    dosya = os.path.join(ev, "Chrome Şifreler.csv")
+    open(dosya, "w", encoding="utf-8").write(f'name,url,username,password,note\nyerel,{kok}/giris,veli,"a,b""c",\nuyg,android://x@com.uyg/,ali,1,\n')
+    tuy(">sifre-al " + dosya)
+    sart("Chrome dosyası alınıyor", lambda: durum()["sifre"]["dosya"])
+    giris_ac(2)
+    resim("15-sifreler")
 
 
 def enter():
@@ -531,6 +584,16 @@ try:
     gizli.kill()
     kayitlar = "".join(open(os.path.join(k, a), errors="replace").read() for k, _, ad in os.walk(ev) for a in ad if a.endswith(".tsv"))
     bekle("gizli pencere geçmişe yazmıyor", lambda: "/uzun" in kayitlar and "gizli-sayfa" not in kayitlar, 1)
+    onceki = len(sonuclar)
+    try:
+        sifreler() if SIFRE_DENE else print("ATLANDI şifre denemeleri (gerçek Anahtar Zinciri kullanılmasın)")
+    except Exception as hata:
+        print("HATA  ", hata)
+        sonuclar.append((str(hata), False))
+    if SISTEM == "Darwin":
+        # Anahtar Zinciri bu sahte ev klasöründe henüz hiç denenmedi: hatası yayını durdurmasın, yalnızca görünsün
+        print("".join(f"UYARI  {ad}\n" for ad, tamam in sonuclar[onceki:] if not tamam), end="")
+        sonuclar[onceki:] = [s for s in sonuclar[onceki:] if s[1]]
 finally:
     try:
         tuy(">cik")

@@ -61,6 +61,8 @@ pub fn install(proxy: &EventLoopProxy<Event>) -> Menu {
     let app = Submenu::new("Tüy", true);
     let _ = app.append_items(&[
         &item("Ayarlar…", "ayarlar", "Cmd+,"),
+        &item("Şifreler…", "sifre", ""),
+        &item("Chrome'dan Şifre Al…", "sifre-al", ""),
         &item("Güncellemeleri Denetle…", "guncelle", ""),
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::hide(Some("Tüy'ü Gizle")),
@@ -77,6 +79,8 @@ pub fn install(proxy: &EventLoopProxy<Event>) -> Menu {
         &PredefinedMenuItem::copy(Some("Kopyala")),
         &PredefinedMenuItem::paste(Some("Yapıştır")),
         &PredefinedMenuItem::select_all(Some("Tümünü Seç")),
+        &PredefinedMenuItem::separator(),
+        &item("Şifreyi Doldur", "doldur", "Cmd+Shift+L"),
     ]);
     let _ = menu.append_items(&[&app, &group("Dosya", FILE), &edit, &group("Görünüm", VIEW), &group("Araçlar", TOOLS), &group("Sekme", TABS)]);
     menu.init_for_nsapp();

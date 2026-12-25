@@ -1,6 +1,6 @@
 [package]
 name = "tuy"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Yazılımcılar için az RAM kullanan tarayıcı"
@@ -8,7 +8,7 @@ publish = false
 
 [features]
 # Windows/macOS arayüzünü Linux'ta denemek için: cargo run --features masa
-masa = ["dep:wry", "dep:tao", "dep:gtk", "dep:webkit2gtk", "dep:serde_json", "dep:ureq", "dep:arboard"]
+masa = ["dep:wry", "dep:tao", "dep:gtk", "dep:webkit2gtk", "dep:serde_json", "dep:ureq", "dep:arboard", "dep:chacha20poly1305"]
 
 # Linux sürümünün hiç bağımlılığı yoktur: GTK ve WebKit'e doğrudan src/linux/ffi.rs üzerinden bağlanır.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
@@ -17,6 +17,9 @@ tao = "0.38"
 serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 arboard = { version = "3", default-features = false }
+chacha20poly1305 = "0.11"
+rfd = { version = "0.18", default-features = false }
+pollster = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wry = { version = "0.58", features = ["devtools"], optional = true }
@@ -26,6 +29,7 @@ webkit2gtk = { version = "3.1", optional = true }
 serde_json = { version = "1", optional = true }
 ureq = { version = "3", default-features = false, features = ["native-tls"], optional = true }
 arboard = { version = "3", default-features = false, optional = true }
+chacha20poly1305 = { version = "0.11", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
@@ -34,6 +38,7 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",
+    "Win32_Security_Cryptography",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_ProcessStatus",
@@ -51,6 +56,7 @@ objc2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-foundation = "0.3"
 objc2-web-kit = "0.3"
+security-framework = "3"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

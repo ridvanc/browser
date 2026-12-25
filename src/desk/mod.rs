@@ -9,6 +9,7 @@ mod cookies;
 mod fake;
 mod http;
 mod keys;
+mod logins;
 #[cfg(target_os = "macos")]
 mod menu;
 mod net;
@@ -16,6 +17,7 @@ mod page;
 mod saved;
 mod system;
 mod tap;
+mod vault;
 
 use crate::address::{self, Input};
 use crate::curl::{self, Request};
@@ -62,6 +64,11 @@ pub enum Event {
     Ui(String),
     /// Sayfadan; güvenilmez
     Page(u64, String),
+    /// Sayfadaki giriş formundan: (sekme, motorun bildirdiği adres, güvenilmez metin)
+    Login(u64, String, String),
+    #[allow(dead_code)] // Linux'ta dosya penceresi yok
+    Import(PathBuf),
+    ForgetCopied,
     Title(u64, String),
     /// (sekme, bitti mi, adres)
     Loading(u64, bool, String),
@@ -135,6 +142,8 @@ pub struct Tab {
     /// İlgili bölüm açıkken bu sekmenin istekleri ve konsolu
     net: Option<net::Log>,
     console: Option<console::Log>,
+    /// Sayfada giriş formu varsa bu sitede kullanılabilecek kayıtlı kullanıcı adları
+    logins: Option<Vec<String>>,
 }
 
 impl Tab {
@@ -162,6 +171,7 @@ impl Tab {
             return_to: 0,
             net: None,
             console: None,
+            logins: None,
         }
     }
 
@@ -250,6 +260,15 @@ struct Desk {
     keep: bool,
     /// Depo bölümünde görünenlerin özeti: (tür, ad, değerin başı)
     depot: Vec<(&'static str, String, String)>,
+    vault: vault::Vault,
+    /// Sistem şifrelerin anahtarını vermedi
+    vault_refused: bool,
+    question: Option<logins::Question>,
+    /// Panoya konan şifre
+    copied: Option<(String, Instant)>,
+    /// İçe aktarılan, şifrelerin açık yazdığı dosya
+    imported: Option<PathBuf>,
+    import_result: String,
     last_tick: Instant,
     quit: bool,
     closed_down: bool,
@@ -257,6 +276,14 @@ struct Desk {
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Yazılan dosya yolu; baştaki `~` ev klasörüdür.
+fn from_home(text: &str) -> PathBuf {
+    match text.strip_prefix('~') {
+        Some(rest) => store::home().join(rest.trim_start_matches(['/', '\\'])),
+        None => PathBuf::from(text),
+    }
 }
 
 fn is_native(url: &str) -> bool {
@@ -510,6 +537,12 @@ impl Desk {
             drawer_waiting: false,
             keep: false,
             depot: Vec::new(),
+            vault: vault::Vault::new(&paths.data),
+            vault_refused: false,
+            question: None,
+            copied: None,
+            imported: None,
+            import_result: String::new(),
             last_tick: Instant::now() - Duration::from_secs(8),
             quit: false,
             closed_down: false,
@@ -846,6 +879,7 @@ impl Desk {
 
     fn tick(&mut self) {
         self.last_tick = Instant::now();
+        self.forget_old_question();
         for (id, port) in self.waiting.clone() {
             if system::is_listening(port) {
                 let url = self.tab(id).map(|t| t.url.clone()).unwrap_or_default();
@@ -923,6 +957,7 @@ impl Desk {
             return;
         }
         self.save();
+        self.forget_copied(true);
         if !self.private {
             system::close_door(&self.paths);
         }
@@ -964,6 +999,9 @@ impl Desk {
                 }
             }
             Event::Page(id, text) => self.page_said(id, &text),
+            Event::Login(id, url, text) => self.login_said(id, &url, &text),
+            Event::Import(path) => self.import_logins(path),
+            Event::ForgetCopied => self.forget_copied(false),
             Event::Title(id, title) => {
                 let private = self.private;
                 let Some(tab) = self.tab(id) else { return };
@@ -1115,6 +1153,7 @@ impl Desk {
             log.navigated(url);
         }
         tab.dirty = false;
+        tab.logins = None;
         if url.is_empty() || url == "about:blank" {
             return;
         }
@@ -1308,6 +1347,13 @@ impl Desk {
                     let _ = page.view.evaluate_script(&fake::ask_real(&self.asked_real));
                 }
             }
+            "sifre-yanit" => self.answer_question(&text(1), Some(&text(2))),
+            "sifre-listele" => self.show_logins(),
+            "sifre-doldur" => self.fill_login(parts.get(1).and_then(|v| v.as_str())),
+            "sifre-yap" => self.login_action(&text(1), &text(2), &text(3)),
+            "sifre-sor-yine" => self.ask_again(&text(1)),
+            "sifre-al" => self.choose_import(),
+            "sifre-dosya-sil" => self.delete_imported(),
             "not-yaz" => store::save(&self.paths.notes(), &format!("{}\n", text(1))),
             "dis" => {
                 // Yalnızca az önce sorulan adres açılabilir
@@ -1766,6 +1812,15 @@ impl Desk {
                 self.tell_ui("panel", &json!("not"));
             }
             "menu" => self.tell_ui("panel", &json!("menu")),
+            "sifre" => {
+                let _ = self.ui.focus();
+                self.tell_ui("panel", &json!("sifre"));
+            }
+            "sifre-al" if argument.is_empty() => self.choose_import(),
+            "sifre-al" => self.import_logins(from_home(argument)),
+            // Sorudaki "Kaydet" düğmesinin klavye karşılığı
+            "sifre-kaydet" => self.answer_question("kaydet", None),
+            "doldur" => self.fill_login(None),
             "yan" => self.side = !self.side,
             "geri" => {
                 let _ = self.current_page().map(|p| p.view.go_back());
@@ -2027,13 +2082,11 @@ impl Desk {
             self.note("Klasör izleme durdu", 4);
             return;
         }
-        let directory = match argument.strip_prefix('~') {
-            Some(rest) => store::home().join(rest.trim_start_matches(['/', '\\'])),
-            None if argument.is_empty() => {
-                let file = self.current().and_then(|t| address::file_path(&t.url)).unwrap_or_default();
-                PathBuf::from(file).parent().map(|p| p.to_path_buf()).unwrap_or_default()
-            }
-            None => PathBuf::from(argument),
+        let directory = if argument.is_empty() {
+            let file = self.current().and_then(|t| address::file_path(&t.url)).unwrap_or_default();
+            PathBuf::from(file).parent().map(|p| p.to_path_buf()).unwrap_or_default()
+        } else {
+            from_home(argument)
         };
         if !directory.is_dir() {
             self.note("Örnek: >izle ~/proje/src", 6);
@@ -2183,6 +2236,7 @@ impl Desk {
             // Her sütun: genişlik, soldan uzaklık, ekrandaki en
             "kiyas": self.compare.as_ref().map(|_| columns(self.area().2).1.iter().zip(SIDE_BY_SIDE).map(|(c, w)| json!([w, c.0, c.1])).collect::<Value>()),
             "yan": self.side,
+            "sifre": tab.logins.as_ref().filter(|users| kind == "sayfa" && !users.is_empty()),
             "ram": used,
             "ram_sinif": level,
             "surecler": self.ram.iter().map(|(name, kb)| json!([name, kb / 1024])).collect::<Vec<_>>(),
@@ -2236,6 +2290,7 @@ impl Desk {
             "depo": self.depot,
             "yanit": self.answer,
             "renk": self.color,
+            "sifre": self.login_state(),
             "kiyas": self.compare.as_ref().map(|c| c.others.len() + 1),
             "sahte": self.fakes.iter().map(|rule| rule.json()).collect::<Value>(),
         })

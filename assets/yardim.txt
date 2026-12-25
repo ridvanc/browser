@@ -11,6 +11,9 @@ Adres çubuğuna > ile başlayarak yaz (Ctrl+K).
   >ortam ad       API değişkenlerinin ortamı: yerel, canlı…
   >sahte          Sahte yanıtlar: isteğe sunucuya gitmeden kendi yanıtını döndür
   >sahte /api/urun* {"ad": "deneme"}     (>sahte POST /giris 401 hata · >sahte sil)
+  >sifre          Kayıtlı şifreler: ara, kopyala, sil
+  >doldur         Bu sitenin kayıtlı şifresini doldur (Ctrl+Shift+L)
+  >sifre-al       Chrome'un dışa aktardığı şifre dosyasını al
   >not            Not defteri (Ctrl+J), kendiliğinden kaydedilir
   >izle ~/proje   Dosya değişince bu sekmeyi yenile
   >oku            Okuma görünümü
