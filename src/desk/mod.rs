@@ -2032,7 +2032,7 @@ impl Desk {
     }
 
     fn copy(&self, text: &str) {
-        let done = arboard::Clipboard::new().and_then(|mut board| board.set_text(text));
+        let done = clipboard().and_then(|mut board| board.set_text(text));
         if let Err(error) = done {
             self.note(&format!("Panoya yazılamadı: {error}"), 5);
         }
@@ -2326,6 +2326,16 @@ fn open_file(path: &std::path::Path) {
     if let Err(error) = done {
         eprintln!("tuy: {} açılamadı: {error}", path.display());
     }
+}
+
+/// Linux'ta pano, onu yazan nesne kapanınca boşalır: biri program boyunca açık tutulur.
+fn clipboard() -> Result<arboard::Clipboard, arboard::Error> {
+    #[cfg(target_os = "linux")]
+    {
+        static KEPT: std::sync::OnceLock<Option<std::sync::Mutex<arboard::Clipboard>>> = std::sync::OnceLock::new();
+        KEPT.get_or_init(|| arboard::Clipboard::new().ok().map(std::sync::Mutex::new));
+    }
+    arboard::Clipboard::new()
 }
 
 #[cfg(test)]

@@ -197,7 +197,7 @@ impl Desk {
 
     /// Pano geçmişine girmez ve bir dakika sonra silinir.
     fn copy_secret(&mut self, secret: String) {
-        let done = arboard::Clipboard::new().and_then(|mut board| {
+        let done = super::clipboard().and_then(|mut board| {
             let set = board.set();
             #[cfg(target_os = "macos")]
             let set = arboard::SetExtApple::exclude_from_history(set);
@@ -224,7 +224,7 @@ impl Desk {
             return;
         }
         let Some((secret, _)) = self.copied.take() else { return };
-        if let Ok(mut board) = arboard::Clipboard::new() {
+        if let Ok(mut board) = super::clipboard() {
             if board.get_text().is_ok_and(|text| text == secret) {
                 let _ = board.clear();
             }
