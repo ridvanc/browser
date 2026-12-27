@@ -139,7 +139,7 @@ impl Host {
         let post = send(proxy);
         builder = builder.with_download_started_handler(move |url, path| {
             *path = free_path(&url, path);
-            post(Event::DownloadStarted(url, path.clone()));
+            post(Event::DownloadStarted(id, url, path.clone()));
             true
         });
         let post = send(proxy);

@@ -47,7 +47,7 @@ class Yanit(http.server.BaseHTTPRequestHandler):
             tur, govde = "application/json", json.dumps({"ad": "tüy", "liste": [1, {"a": None}]})
         elif yol == "/oneri":
             tur, govde = "application/json", json.dumps(["", ["tüy kalem", "tüy nedir"]])
-        elif yol in ("/dosya.bin", "/alan"):
+        elif yol in ("/dosya.bin", "/agir.bin", "/alan"):
             govde = ""
         elif yol == "/spa/ikinci":
             govde = "<title>Spa</title>"
@@ -63,13 +63,16 @@ class Yanit(http.server.BaseHTTPRequestHandler):
         if govde is None:
             self.send_error(404)
             return
-        if yol == "/dosya.bin":
+        if yol in ("/dosya.bin", "/agir.bin"):
+            parca = 1 if yol == "/dosya.bin" else 10
             self.send_response(200)
-            self.send_header("Content-Disposition", "attachment; filename=deneme.bin")
+            self.send_header("Content-Disposition", f"attachment; filename={'deneme' if parca == 1 else 'agir'}.bin")
             self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", "5000")
+            self.send_header("Content-Length", str(5000 * parca))
             self.end_headers()
-            self.wfile.write(b"x" * 5000)
+            for _ in range(parca):
+                self.wfile.write(b"x" * 5000)
+                time.sleep(0.4 if parca > 1 else 0)
             return
         if yol == "/alan":
             govde = "<title>" + (self.headers.get("Cookie") or "temiz") + "</title>"
@@ -574,6 +577,13 @@ try:
     tuy(kok + "/dosya.bin")
     bekle("dosya iniyor", lambda: os.path.getsize(os.path.join(indirilenler, "deneme.bin")) == 5000)
     bekle("indirilenler listesinde", lambda: yonetim("indirilenler") == [["deneme.bin", "bitti", 5000]])
+    tuy(kok + "/uzun?agir")
+    bekle("indirecek sayfa açılıyor", lambda: etkin()["baslik"] == "Uzun")
+    adet = len(durum()["sekmeler"])
+    tuy(">git " + kok + "/agir.bin")
+    bekle("uzun süren indirme başlıyor", lambda: yonetim("indirilenler")[0][:2] == ["agir.bin", "iniyor"], 6)
+    tuy(">kapat")
+    bekle("sekmesi kapanan indirme tamamlanıyor", lambda: len(durum()["sekmeler"]) == adet - 1 and yonetim("indirilenler")[0] == ["agir.bin", "bitti", 50000])
     kendi_sayfalari()
     tuy(kok + "/uzun")
     bekle("uzun sayfa açılıyor", lambda: etkin()["baslik"] == "Uzun")

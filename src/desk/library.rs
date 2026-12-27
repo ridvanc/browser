@@ -7,6 +7,8 @@ use tao::window::Fullscreen;
 
 pub struct Download {
     id: u64,
+    /// İndiren sekme
+    tab: u64,
     url: String,
     path: PathBuf,
     when: u64,
@@ -387,6 +389,7 @@ impl Desk {
         let old = saved.into_iter().enumerate().map(|(i, page)| Download {
             // Bu oturumda inenlerin numarası 1000'den başlar
             id: i as u64 + 1,
+            tab: 0,
             path: PathBuf::from(&page.url),
             url: page.title,
             when: page.extra.parse::<u64>().unwrap_or(0),
@@ -397,16 +400,36 @@ impl Desk {
         old.take(DOWNLOADS).collect()
     }
 
-    pub fn download_started(&mut self, url: String, path: PathBuf) {
+    /// Bu sekmenin (kapanmış olabilir) süren indirmesi var mı?
+    pub fn is_downloading(&self, tab: u64) -> bool {
+        self.downloads.iter().any(|d| d.state == "iniyor" && d.tab == tab)
+    }
+
+    pub fn has_downloads(&self) -> bool {
+        self.downloads.iter().any(|d| d.state == "iniyor")
+    }
+
+    /// Sekmesiyle işi biten görünümü siler. İndirmesi sürüyorsa boşaltıp bitene kadar saklar:
+    /// WebView2 görünümle birlikte indirmeyi de keser, WKWebView bittiğini bildirmez.
+    pub fn let_go(&mut self, tab: u64, mut page: Page) {
+        if self.is_downloading(tab) {
+            page.show(false);
+            page.load("about:blank");
+            self.finishing.push((tab, page));
+        }
+    }
+
+    pub fn download_started(&mut self, tab: u64, url: String, path: PathBuf) {
+        let id = self.downloads.iter().map(|d| d.id).max().unwrap_or(0).max(999) + 1;
+        self.downloads.insert(0, Download { id, tab, url: url.clone(), path, when: now(), state: "iniyor", bytes: 0, total: 0 });
+        self.downloads.truncate(DOWNLOADS);
+        self.history.retain(|page| page.url != url || !page.title.is_empty());
         // Yalnızca indirmek için açılmış sekme boş kalmasın
         let opened_for_it = self.tabs.iter().find(|t| t.url == url && t.title.is_empty() && now().saturating_sub(t.created) < 60).map(|t| t.id);
         if let Some(id) = opened_for_it.filter(|_| self.tabs.len() > 1) {
             self.close(id);
             self.closed.pop();
         }
-        let id = self.downloads.iter().map(|d| d.id).max().unwrap_or(0).max(999) + 1;
-        self.downloads.insert(0, Download { id, url, path, when: now(), state: "iniyor", bytes: 0, total: 0 });
-        self.downloads.truncate(DOWNLOADS);
         self.note_with(&format!("İndiriliyor: {}", self.downloads[0].name()), 5, &[]);
         self.watch_downloads();
     }
@@ -468,6 +491,9 @@ impl Desk {
             self.note_with(&format!("İndirilemedi: {name}"), 8, &[("İndirilenler", "indirilenler".to_string())]);
         }
         self.save_downloads();
+        let mut finishing = std::mem::take(&mut self.finishing);
+        finishing.retain(|(tab, _)| self.is_downloading(*tab));
+        self.finishing = finishing;
         self.show_own();
     }
 

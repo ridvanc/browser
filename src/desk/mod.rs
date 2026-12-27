@@ -98,7 +98,8 @@ pub enum Event {
     Hints(u64, Vec<String>),
     /// Aranan metnin sayfada kaç kez geçtiği
     Found(String, u64),
-    DownloadStarted(String, PathBuf),
+    /// İndiren görünümün sekmesi (arayüzse 0), adres, dosya
+    DownloadStarted(u64, String, PathBuf),
     DownloadDone(String, bool),
     DownloadTick,
     /// Sayfa tam ekran istedi ya da bıraktı
@@ -315,6 +316,10 @@ struct Desk {
     full_page: u64,
     last_tick: Instant,
     quit: bool,
+    /// Sekmesi kapanmış ama indirmesi süren görünümler: görünüm silinirse indirme de yarıda kalır
+    finishing: Vec<(u64, Page)>,
+    /// İndirme sürerken kapatmak istendi, soruldu
+    asked_to_leave: Option<Instant>,
     closed_down: bool,
 }
 
@@ -432,7 +437,7 @@ pub fn run(arguments: &[String], private: bool) {
         match event {
             Native::NewEvents(StartCause::ResumeTimeReached { .. }) => desk.tick(),
             Native::UserEvent(event) => desk.handle(event),
-            Native::WindowEvent { event: WindowEvent::CloseRequested, .. } => desk.quit = true,
+            Native::WindowEvent { event: WindowEvent::CloseRequested, .. } => desk.leave(),
             Native::WindowEvent { event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }, .. } => desk.place(),
             // macOS'te Tüy varsayılan tarayıcıysa ya da simgesine dosya bırakılırsa
             Native::Opened { urls } => desk.arguments(&urls.iter().map(|u| u.to_string()).collect::<Vec<_>>()),
@@ -528,7 +533,7 @@ impl Desk {
             // Linux'ta indirme işleyicileri ortaktır ve ilk eklenen kazanır: wry'nin varsayılanı klasörü değiştirmez
             .with_download_started_handler(move |url, path| {
                 *path = page::free_path(&url, path);
-                let _ = started.send_event(Event::DownloadStarted(url, path.clone()));
+                let _ = started.send_event(Event::DownloadStarted(0, url, path.clone()));
                 true
             })
             .with_ipc_handler(move |request| {
@@ -607,6 +612,8 @@ impl Desk {
             full_page: 0,
             last_tick: Instant::now() - Duration::from_secs(8),
             quit: false,
+            finishing: Vec::new(),
+            asked_to_leave: None,
             closed_down: false,
             settings,
             paths,
@@ -768,7 +775,8 @@ impl Desk {
     /// Ayarı görünüm kurulurken verilen sekmeyi yeniden kurar.
     fn rebuild(&mut self, id: u64) {
         let Some(tab) = self.tab(id) else { return };
-        if tab.page.take().is_some() {
+        if let Some(page) = tab.page.take() {
+            self.let_go(id, page);
             self.wake(id);
             self.place();
         }
@@ -776,7 +784,7 @@ impl Desk {
 
     fn close(&mut self, id: u64) {
         let Some(at) = self.tabs.iter().position(|t| t.id == id) else { return };
-        let tab = self.tabs.remove(at);
+        let mut tab = self.tabs.remove(at);
         self.waiting.retain(|w| w.0 != id);
         if !is_native(&tab.url) && !self.private {
             self.closed.push(Entry::new(&tab.url, &tab.title));
@@ -784,9 +792,14 @@ impl Desk {
                 self.closed.remove(0);
             }
         }
-        drop(tab);
+        if let Some(page) = tab.page.take() {
+            self.let_go(id, page);
+        }
         if self.tabs.is_empty() {
-            self.quit = true;
+            self.leave();
+            if !self.quit {
+                self.open("");
+            }
         } else if self.active == id {
             let next = self.tabs[at.min(self.tabs.len() - 1)].id;
             self.select(next);
@@ -794,8 +807,10 @@ impl Desk {
     }
 
     fn wait_for_server(&mut self, id: u64, port: u16) {
+        if let Some(page) = self.tab(id).and_then(|tab| tab.page.take()) {
+            self.let_go(id, page);
+        }
         if let Some(tab) = self.tab(id) {
-            tab.page = None;
             tab.loading = false;
             tab.failed = Some(("Sunucu kapalı".to_string(), "Ayağa kalkınca bu sayfa kendiliğinden yüklenecek.".to_string()));
         }
@@ -946,7 +961,7 @@ impl Desk {
                 id: t.id,
                 awake: t.page.is_some(),
                 active: t.id == self.active,
-                busy: t.dirty || t.keep_awake || t.page.as_ref().is_some_and(|p| p.view.is_devtools_open() || p.is_playing()),
+                busy: t.dirty || t.keep_awake || self.is_downloading(t.id) || t.page.as_ref().is_some_and(|p| p.view.is_devtools_open() || p.is_playing()),
                 last_used: t.last_used,
             })
             .collect();
@@ -1055,7 +1070,18 @@ impl Desk {
             system::close_door(&self.paths);
         }
         self.tabs.clear();
+        self.finishing.clear();
         self.quit = true;
+    }
+
+    /// Programı kapatır; indirme sürüyorsa önce sorar.
+    fn leave(&mut self) {
+        let asked = self.asked_to_leave.is_some_and(|at| at.elapsed() < Duration::from_secs(12));
+        self.quit = asked || !self.has_downloads();
+        if !self.quit {
+            self.asked_to_leave = Some(Instant::now());
+            self.note_with("İndirme sürüyor. Kapatırsan yarım kalır", 12, &[("Yine de kapat", "cik".to_string())]);
+        }
     }
 
     // --- Olaylar ---
@@ -1121,10 +1147,14 @@ impl Desk {
                 let url = tab.url.clone();
                 if let Some(port) = local_port(&url).filter(|port| !system::is_listening(*port)) {
                     self.wait_for_server(id, port);
-                } else if let Some(tab) = self.tab(id) {
-                    tab.page = None;
-                    tab.loading = false;
-                    tab.failed = Some(("Sayfa açılamadı".to_string(), detail));
+                } else {
+                    if let Some(page) = self.tab(id).and_then(|tab| tab.page.take()) {
+                        self.let_go(id, page);
+                    }
+                    if let Some(tab) = self.tab(id) {
+                        tab.loading = false;
+                        tab.failed = Some(("Sayfa açılamadı".to_string(), detail));
+                    }
                 }
             }
             Event::Open { opener, url, background } => self.open_from_page(opener, &url, background),
@@ -1150,7 +1180,7 @@ impl Desk {
                     self.tell_ui("bulunan", &json!(count));
                 }
             }
-            Event::DownloadStarted(url, path) => self.download_started(url, path),
+            Event::DownloadStarted(id, url, path) => self.download_started(id, url, path),
             Event::DownloadDone(url, done) => self.download_done(&url, done),
             Event::DownloadTick => self.download_tick(),
             Event::Full(id, on) => self.page_full(id, on),
@@ -1951,7 +1981,7 @@ impl Desk {
                 }
             }
             "kapat" => self.close(id),
-            "cik" => self.quit = true,
+            "cik" => self.leave(),
             "geri-al" => {
                 if let Some(entry) = self.closed.pop() {
                     let id = self.add(&entry.url, &entry.title, 0);
