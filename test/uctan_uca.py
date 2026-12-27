@@ -72,7 +72,7 @@ class Yanit(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             for _ in range(parca):
                 self.wfile.write(b"x" * 5000)
-                time.sleep(0.4 if parca > 1 else 0)
+                time.sleep(0.6 if parca > 1 else 0)
             return
         if yol == "/alan":
             govde = "<title>" + (self.headers.get("Cookie") or "temiz") + "</title>"
@@ -582,6 +582,7 @@ try:
     adet = len(durum()["sekmeler"])
     tuy(">git " + kok + "/agir.bin")
     bekle("uzun süren indirme başlıyor", lambda: yonetim("indirilenler")[0][:2] == ["agir.bin", "iniyor"], 6)
+    bekle("indirme başlatan sayfa açık kalıyor", lambda: len(durum()["sekmeler"]) == adet and etkin()["adres"].endswith("/uzun?agir"), 6)
     tuy(">kapat")
     bekle("sekmesi kapanan indirme tamamlanıyor", lambda: len(durum()["sekmeler"]) == adet - 1 and yonetim("indirilenler")[0] == ["agir.bin", "bitti", 50000])
     kendi_sayfalari()

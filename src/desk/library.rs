@@ -425,7 +425,7 @@ impl Desk {
         self.downloads.truncate(DOWNLOADS);
         self.history.retain(|page| page.url != url || !page.title.is_empty());
         // Yalnızca indirmek için açılmış sekme boş kalmasın
-        let opened_for_it = self.tabs.iter().find(|t| t.url == url && t.title.is_empty() && now().saturating_sub(t.created) < 60).map(|t| t.id);
+        let opened_for_it = self.tabs.iter().find(|t| t.url == url && !t.had_page && now().saturating_sub(t.created) < 60).map(|t| t.id);
         if let Some(id) = opened_for_it.filter(|_| self.tabs.len() > 1) {
             self.close(id);
             self.closed.pop();

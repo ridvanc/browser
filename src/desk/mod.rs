@@ -150,6 +150,8 @@ pub struct Tab {
     /// Açılamadıysa (başlık, ayrıntı)
     failed: Option<(String, String)>,
     created: u64,
+    /// İçinde en az bir sayfa açıldı: indirme başlatan boş sekmeden ayırmak için
+    had_page: bool,
     last_used: u64,
     loading: bool,
     dirty: bool,
@@ -184,6 +186,7 @@ impl Tab {
             page: None,
             failed: None,
             created: now(),
+            had_page: false,
             last_used: now(),
             loading: false,
             dirty: false,
@@ -1131,6 +1134,7 @@ impl Desk {
                     return;
                 }
                 tab.title = title.clone();
+                tab.had_page = true;
                 let url = tab.url.clone();
                 if !private {
                     store::visit(&mut self.history, &url, &title, now());
@@ -1345,7 +1349,10 @@ impl Desk {
                     }
                 }
             }
-            "simge" if value.starts_with("http://") || value.starts_with("https://") => tab.icon = value.to_string(),
+            "simge" if value.starts_with("http://") || value.starts_with("https://") => {
+                tab.icon = value.to_string();
+                tab.had_page = true;
+            }
             "arka" => self.open_from_page(id, value, true),
             "sahte" => {
                 let said: Value = serde_json::from_str(value).unwrap_or_default();
