@@ -402,7 +402,7 @@ extern "C" fn on_load(view: P, event: i32, data: P) {
 
 fn remember(app: &App, url: &str, title: &str) {
     if !app.private {
-        store::visit(&mut app.history.borrow_mut(), url, title);
+        store::visit(&mut app.history.borrow_mut(), url, title, super::app::now());
         app.history_changed.set(true);
     }
 }

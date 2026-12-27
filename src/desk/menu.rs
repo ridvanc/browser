@@ -8,7 +8,7 @@ use tao::event_loop::EventLoopProxy;
 
 const FILE: &[(&str, &str, &str)] = &[
     ("Yeni Sekme", "yeni", "Cmd+T"),
-    ("Gizli Pencere", "gizli", "Cmd+Shift+N"),
+    ("Yeni Gizli Pencere", "gizli", "Cmd+Shift+N"),
     ("Kapatılan Sekmeyi Aç", "geri-al", "Cmd+Shift+T"),
     ("Adrese Git", "adres", "Cmd+L"),
     ("Komutlar", "komut", "Cmd+K"),
@@ -24,13 +24,15 @@ const VIEW: &[(&str, &str, &str)] = &[
     ("Sayfada Bul", "bul", "Cmd+F"),
     ("Sonrakini Bul", "bul-sonraki", "Cmd+G"),
     ("Öncekini Bul", "bul-onceki", "Cmd+Shift+G"),
+    ("Tam Ekran", "tam-ekran", "Cmd+Ctrl+F"),
+    ("Yer İmi Çubuğu", "cubuk", "Cmd+Shift+B"),
     ("Sekmeleri Yana Al", "yan", "Cmd+B"),
     ("Genişlikler Yan Yana", "yan-yana", ""),
     ("Sayfa Genişliği", "genislik-dongu", "Cmd+Shift+M"),
 ];
 const TOOLS: &[(&str, &str, &str)] = &[
     ("API İstemcisi", "api", "Cmd+E"),
-    ("Not Defteri", "not", "Cmd+J"),
+    ("Not Defteri", "not", "Cmd+Shift+Y"),
     ("Ağ İzleyici", "ag", "Cmd+Shift+E"),
     ("Konsol", "konsol", "Cmd+Shift+J"),
     ("Çerezler ve Depolar", "depo", "Cmd+Shift+D"),
@@ -38,7 +40,14 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ("RAM Dökümü", "ram", "Cmd+Alt+M"),
     ("Geliştirici Araçları", "gelistirici", "Cmd+Alt+I"),
     ("Sayfa Kaynağı", "kaynak", "Cmd+U"),
+];
+const HISTORY: &[(&str, &str, &str)] = &[
+    ("Geçmiş", "gecmis", "Cmd+Y"),
+    ("İndirilenler", "indirilenler", "Cmd+J"),
+    ("Yer İmleri", "yer-imleri", "Cmd+Shift+O"),
     ("Yer İmi Ekle/Çıkar", "yer-imi", "Cmd+D"),
+    ("Chrome'dan Yer İmi Al…", "yer-imi-al", ""),
+    ("Tarama Verilerini Sil…", "tarama-sil", "Cmd+Shift+Backspace"),
 ];
 const TABS: &[(&str, &str, &str)] = &[
     ("Geri", "geri", "Cmd+["),
@@ -82,7 +91,7 @@ pub fn install(proxy: &EventLoopProxy<Event>) -> Menu {
         &PredefinedMenuItem::separator(),
         &item("Şifreyi Doldur", "doldur", "Cmd+Shift+L"),
     ]);
-    let _ = menu.append_items(&[&app, &group("Dosya", FILE), &edit, &group("Görünüm", VIEW), &group("Araçlar", TOOLS), &group("Sekme", TABS)]);
+    let _ = menu.append_items(&[&app, &group("Dosya", FILE), &edit, &group("Görünüm", VIEW), &group("Geçmiş", HISTORY), &group("Araçlar", TOOLS), &group("Sekme", TABS)]);
     menu.init_for_nsapp();
 
     let proxy = proxy.clone();
@@ -113,7 +122,7 @@ mod tests {
 
     #[test]
     fn every_shortcut_is_valid() {
-        for (_, command, keys) in [FILE, VIEW, TOOLS, TABS].concat() {
+        for (_, command, keys) in [FILE, VIEW, HISTORY, TOOLS, TABS].concat() {
             assert!(keys.is_empty() || keys.parse::<Accelerator>().is_ok(), "{command}: {keys}");
         }
     }

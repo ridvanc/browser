@@ -139,20 +139,11 @@ impl Host {
         let post = send(proxy);
         builder = builder.with_download_started_handler(move |url, path| {
             *path = free_path(&url, path);
-            post(Event::Note(format!("İndiriliyor: {}", path.display()), 5));
+            post(Event::DownloadStarted(url, path.clone()));
             true
         });
         let post = send(proxy);
-        builder = builder.with_download_completed_handler(move |_url, path, done| {
-            post(Event::Note(
-                match (done, path) {
-                    (true, Some(path)) => format!("İndirildi: {}", path.display()),
-                    (true, None) => "İndirildi".to_string(),
-                    (false, _) => "İndirme tamamlanamadı".to_string(),
-                },
-                8,
-            ));
-        });
+        builder = builder.with_download_completed_handler(move |url, _path, done| post(Event::DownloadDone(url, done)));
 
         #[cfg(target_os = "linux")]
         let view = Host::build(&fixed, builder, window)?;
@@ -218,6 +209,16 @@ impl Page {
             // Görünmeyen sayfa önbelleklerini bırakır, betikleri çalışmayı sürdürür
             let _ = self.view.set_memory_usage_level(if on { MemoryUsageLevel::Normal } else { MemoryUsageLevel::Low });
         }
+    }
+
+    /// Yüklemeyi yarıda keser.
+    pub fn stop(&self) {
+        #[cfg(windows)]
+        win::stop(&self.view);
+        #[cfg(target_os = "macos")]
+        mac::stop(&self.view);
+        #[cfg(target_os = "linux")]
+        self.run("window.stop()");
     }
 
     pub fn reload(&self, everything: bool) {
@@ -300,6 +301,30 @@ pub fn download_dir() -> PathBuf {
     crate::store::home().join("Downloads")
 }
 
+/// Süren indirmenin (inen, toplam) baytı; toplam bilinmiyorsa 0.
+pub fn download_progress(url: &str, path: &std::path::Path) -> Option<(u64, u64)> {
+    #[cfg(windows)]
+    if let Some(found) = win::download_progress(url) {
+        return Some(found);
+    }
+    let _ = url;
+    // WebKitGTK bitene kadar yanındaki geçici dosyaya yazar
+    let partial = PathBuf::from(format!("{}.wkdownload", path.display()));
+    let size = |path: &std::path::Path| std::fs::metadata(path).ok().map(|m| m.len());
+    size(path).or(size(&partial)).map(|bytes| (bytes, 0))
+}
+
+/// Durdurabildiyse `true`.
+pub fn cancel_download(url: &str) -> bool {
+    #[cfg(windows)]
+    return win::cancel_download(url);
+    #[cfg(not(windows))]
+    {
+        let _ = url;
+        false
+    }
+}
+
 /// İndirilen dosyanın, var olanın üstüne yazmayan yolu.
 pub fn free_path(url: &str, suggested: &std::path::Path) -> PathBuf {
     let from_url = address::decode(url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or(""));
@@ -334,12 +359,47 @@ pub mod win {
     use crate::desk::{keys, system};
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
-        AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler,
+        AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContainsFullScreenElementChangedEventHandler, DownloadStartingEventHandler,
         NavigationCompletedEventHandler, ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
     use windows::core::{HSTRING, Interface, PWSTR, w};
     use wry::WebViewExtWindows;
+
+    thread_local! {
+        /// Süren indirmeler: (adres, işlem). wry yalnızca başladığını ve bittiğini bildirir
+        static DOWNLOADS: std::cell::RefCell<Vec<(String, ICoreWebView2DownloadOperation)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn is_running(operation: &ICoreWebView2DownloadOperation) -> bool {
+        let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+        unsafe { operation.State(&mut state) }.is_ok() && state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS
+    }
+
+    fn running(url: &str) -> Option<ICoreWebView2DownloadOperation> {
+        DOWNLOADS.with_borrow_mut(|all| {
+            all.retain(|(_, operation)| is_running(operation));
+            all.iter().find(|(of, _)| of == url).map(|(_, operation)| operation.clone())
+        })
+    }
+
+    pub fn download_progress(url: &str) -> Option<(u64, u64)> {
+        let operation = running(url)?;
+        let (mut bytes, mut total) = (0i64, 0i64);
+        unsafe {
+            operation.BytesReceived(&mut bytes).ok()?;
+            operation.TotalBytesToReceive(&mut total).ok()?;
+        }
+        Some((bytes.max(0) as u64, total.max(0) as u64))
+    }
+
+    pub fn cancel_download(url: &str) -> bool {
+        running(url).is_some_and(|operation| unsafe { operation.Cancel() }.is_ok())
+    }
+
+    pub fn stop(view: &WebView) {
+        let _ = unsafe { view.webview().Stop() };
+    }
 
     pub fn arguments(gpu: bool) -> String {
         // İlk satır wry'ın kendi varsayılanıdır
@@ -429,6 +489,30 @@ pub mod win {
             Ok(())
         }));
         unsafe { core.add_SourceChanged(&handler, &mut token)? };
+
+        // Tam ekran isteyen video: pencereyi biz büyütürüz
+        let post = proxy.clone();
+        let handler = ContainsFullScreenElementChangedEventHandler::create(Box::new(move |core, _| {
+            let Some(core) = core else { return Ok(()) };
+            let mut on = windows::core::BOOL::default();
+            unsafe { core.ContainsFullScreenElement(&mut on)? };
+            let _ = post.send_event(Event::Full(id, on.as_bool()));
+            Ok(())
+        }));
+        unsafe { core.add_ContainsFullScreenElementChanged(&handler, &mut token)? };
+
+        // wry'ın işleyicisinden sonra çağrılır: yeri o seçer, biz yalnızca ilerlemeyi okumak için saklarız
+        let handler = DownloadStartingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut uri = PWSTR::null();
+            unsafe {
+                let operation = args.DownloadOperation()?;
+                operation.Uri(&mut uri)?;
+                DOWNLOADS.with_borrow_mut(|all| all.push((take_pwstr(uri), operation)));
+            }
+            Ok(())
+        }));
+        unsafe { core.cast::<ICoreWebView2_4>()?.add_DownloadStarting(&handler, &mut token)? };
 
         // Kapalı yerel sunucuda Edge'in hata sayfası yerine kendi ekranımız çıkar
         let post = proxy.clone();
@@ -556,6 +640,10 @@ pub mod mac {
         let view = view.webview();
         // Genel arayüzde karşılığı yok; Safari'nin sekme hoparlörü de buna bakar
         view.respondsToSelector(objc2::sel!(_isPlayingAudio)) && unsafe { msg_send![&view, _isPlayingAudio] }
+    }
+
+    pub fn stop(view: &WebView) {
+        unsafe { view.webview().stopLoading() };
     }
 
     pub fn reload_from_origin(view: &WebView) {

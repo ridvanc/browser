@@ -25,8 +25,10 @@
   <span id="ust-bosluk"></span>
   <button id="anahtar" title="Kayıtlı şifreyi doldur" hidden></button>
   <button id="yildiz" data-simge="yildiz" title="Yer imi"></button>
+  <button id="indirme" title="İndirilenler" hidden></button>
   <button id="menu" data-simge="menu" title="Menü"></button>
 </header>
+<nav id="imcubugu" hidden></nav>
 <ul id="oneriler" hidden></ul>
 <main>
   <section id="alan">
@@ -34,10 +36,12 @@
     <div id="bos" class="ekran" hidden>
       <div class="orta-sutun">
         <div class="marka"><!--SIMGE--><div><h1>Tüy</h1><p class="soluk" id="altyazi"></p></div></div>
+        <button id="ara-kutusu"><span data-simge="ara"></span><span>Ara ya da adres yaz</span></button>
         <div id="araclar"></div>
+        <div id="tasinma" hidden><span>Chrome, Edge ya da Brave kullanıyorsan:</span><button data-komut="yer-imi-al">Yer imlerini al</button><button data-komut="sifre">Şifrelerini al</button></div>
         <div id="sunucu-bolumu" hidden><h2>Çalışan sunucular</h2><div id="sunucular" class="kartlar"></div></div>
-        <div id="imler-bolumu" hidden><h2>Yer imleri</h2><div id="imler" class="kartlar"></div></div>
-        <div id="ziyaret-bolumu" hidden><h2>Son ziyaretler</h2><div id="ziyaretler" class="liste"></div></div>
+        <div id="imler-bolumu" hidden><h2>Yer imleri<button data-komut="yer-imleri">Tümü</button></h2><div id="imler" class="kartlar"></div></div>
+        <div id="ziyaret-bolumu" hidden><h2>Son ziyaretler<button data-komut="gecmis">Tümü</button></h2><div id="ziyaretler" class="liste"></div></div>
       </div>
     </div>
     <div id="api" class="ekran" hidden>
@@ -80,6 +84,29 @@
     </div>
     <div id="hata" class="ekran" hidden>
       <div class="orta-sutun dar"><span class="hata-simgesi" data-simge="uyari"></span><h1></h1><p class="soluk"></p><p><code></code></p><button id="yeniden" class="birincil">Yeniden dene</button></div>
+    </div>
+    <div id="yonetim" class="ekran" hidden>
+      <nav id="yonetim-nav"></nav>
+      <div id="yonetim-govde">
+        <div class="yonetim-bas"><h1></h1><input id="yonetim-suz" spellcheck="false" autocomplete="off" placeholder="Ara"><span id="yonetim-dugmeler"></span></div>
+        <form id="silme" class="kart-form" hidden>
+          <b>Tarama verilerini sil</b>
+          <label><input type="checkbox" id="sil-gecmis" checked>Geçmiş <small>ziyaretler ve kapatılan sekmeler</small></label>
+          <label><input type="checkbox" id="sil-cerez">Çerezler, site verileri ve önbellek <small>bütün sitelerden çıkış yapılır</small></label>
+          <label><input type="checkbox" id="sil-indirme">İndirilenler listesi <small>dosyalar silinmez</small></label>
+          <p>Kayıtlı şifreler ve yer imleri silinmez.</p>
+          <div class="satir"><button class="birincil">Sil</button><button type="button" class="ikincil" id="silme-kapat">Vazgeç</button></div>
+        </form>
+        <form id="imi-form" class="kart-form" hidden>
+          <b></b>
+          <label>Ad<input id="imi-ad" spellcheck="false" autocomplete="off"></label>
+          <label>Adres<input id="imi-adres" spellcheck="false" autocomplete="off" placeholder="https://…"></label>
+          <label>Klasör<input id="imi-klasor" spellcheck="false" autocomplete="off" list="klasorler" placeholder="Boşsa çubukta durur. İç içe: İş/Belgeler"></label>
+          <datalist id="klasorler"></datalist>
+          <div class="satir"><button class="birincil">Kaydet</button><button type="button" class="ikincil" id="imi-kapat">Vazgeç</button></div>
+        </form>
+        <div id="yonetim-liste"></div>
+      </div>
     </div>
     <div id="metin" class="ekran" hidden><pre tabindex="0"></pre></div>
   </section>
@@ -171,6 +198,7 @@
   <form id="sifre-sor" hidden autocomplete="off"><span></span><input id="sifre-ad" spellcheck="false" autocomplete="off" placeholder="Kullanıcı adı" title="Kullanıcı adı"><button class="birincil">Kaydet</button><button type="button" data-yanit="hayir">Şimdi değil</button><button type="button" data-yanit="asla">Bu sitede sorma</button></form>
   <div id="bul" hidden>
     <input id="bul-metin" spellcheck="false" autocomplete="off" placeholder="Sayfada bul">
+    <span id="bul-sayi" class="soluk"></span>
     <button id="bul-onceki" data-simge="yukari" title="Önceki"></button>
     <button id="bul-sonraki" data-simge="asagi" title="Sonraki"></button>
     <button id="bul-kapat" data-simge="kapat" title="Kapat (Esc)"></button>

@@ -1394,7 +1394,9 @@ dependencies = [
  "block2",
  "crossbeam-channel",
  "dpi",
+ "gtk",
  "keyboard-types",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
@@ -2628,7 +2630,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tuy"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "arboard",
  "block2",

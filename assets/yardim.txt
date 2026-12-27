@@ -3,7 +3,7 @@ Adres çubuğuna > ile başlayarak yaz (Ctrl+K).
 
 İŞ GÖRENLER
   >api            API istemcisi (Ctrl+E). cURL yapıştır, cURL kopyala
-  >ag             Ağ izleyici (Ctrl+Shift+E): sitenin yolladığı istekler
+  >ag             Ağ izleyici (Ctrl+Shift+E). İsteğe sağ tıkla: API istemcisinde aç, tekrar gönder
   >konsol         Sayfanın yazdıkları ve hataları (Ctrl+Shift+J)
   >konsol 1+1     İfadeyi sayfada çalıştır
   >depo           Çerezler, localStorage, sessionStorage (Ctrl+Shift+D)
@@ -14,7 +14,7 @@ Adres çubuğuna > ile başlayarak yaz (Ctrl+K).
   >sifre          Kayıtlı şifreler: ara, kopyala, sil
   >doldur         Bu sitenin kayıtlı şifresini doldur (Ctrl+Shift+L)
   >sifre-al       Chrome'un dışa aktardığı şifre dosyasını al
-  >not            Not defteri (Ctrl+J), kendiliğinden kaydedilir
+  >not            Not defteri (Ctrl+Shift+Y), kendiliğinden kaydedilir
   >izle ~/proje   Dosya değişince bu sekmeyi yenile
   >oku            Okuma görünümü
   >gece           Sayfayı koyulaştır
@@ -50,9 +50,16 @@ ARAÇLAR (sonuç panoya da kopyalanır)
 DİĞER
   >engelleyici    Bu sekmede reklam engelleyiciyi aç/kapat
   >engelle        Kendi engelleme listeni düzenle
-  >ayarlar        Ayar dosyasını aç
+  >ayarlar        Ayarlar (Ctrl+,)
+  >ayar-dosyasi   Ayar dosyasını düzenle
+  >gecmis         Geçmiş (Ctrl+H)
+  >yer-imleri     Yer imleri: ara, düzenle, klasöre koy (Ctrl+Shift+O)
+  >yer-imi-al     Chrome, Edge ya da Brave yer imlerini al
+  >cubuk          Yer imi çubuğunu göster/gizle (Ctrl+Shift+B)
+  >tarama-sil     Geçmişi, çerezleri, önbelleği sil (Ctrl+Shift+Delete)
+  >tam-ekran      Tam ekran (F11)
   >guncelle       Yeni sürüm var mı bak, yayın sayfasını aç
-  >indirilenler   İndirilenler klasörü
+  >indirilenler   İndirilenler (Ctrl+J)
 
 ADRES ÇUBUĞU
   :3000/api       http://localhost:3000/api

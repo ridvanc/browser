@@ -8,13 +8,17 @@ mod console;
 mod cookies;
 mod fake;
 mod http;
+mod import;
 mod keys;
+mod library;
 mod logins;
 mod suggest;
 #[cfg(target_os = "macos")]
 mod menu;
 mod net;
+mod omnibox;
 mod page;
+mod popup;
 mod saved;
 mod system;
 mod tap;
@@ -28,12 +32,14 @@ use crate::watch::{self, Watch};
 use crate::{blocker, catalog, tools};
 use console::Said;
 use cookies::{Change, Key};
+use library::Download;
 use page::{Host, Page};
 use saved::Saved;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::mpsc;
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use system::Process;
 use tao::dpi::{LogicalPosition, LogicalSize};
@@ -84,6 +90,19 @@ pub enum Event {
     External(String),
     Run(String),
     Note(String, u32),
+    /// Listeden seçilen istek, sitenin çerezleri eklenmiş olarak API istemcisine gider
+    ToApi(Box<Request>),
+    #[allow(dead_code)] // Linux'ta dosya penceresi yok
+    Bookmarks(PathBuf),
+    /// Arama motorunun önerileri: (kaçıncı yazış, öneriler)
+    Hints(u64, Vec<String>),
+    /// Aranan metnin sayfada kaç kez geçtiği
+    Found(String, u64),
+    DownloadStarted(String, PathBuf),
+    DownloadDone(String, bool),
+    DownloadTick,
+    /// Sayfa tam ekran istedi ya da bıraktı
+    Full(u64, bool),
     Answer(Value),
     Servers(Vec<(u16, String)>),
     Arguments(Vec<String>),
@@ -278,6 +297,22 @@ struct Desk {
     /// İçe aktarılan, şifrelerin açık yazdığı dosya
     imported: Option<PathBuf>,
     import_result: String,
+    /// Bu bilgisayardaki tarayıcıların yer imi dosyaları: (ad, yer)
+    sources: Vec<(String, PathBuf)>,
+    downloads: Vec<Download>,
+    /// Son açılan sağ tık menüsü; ekrandayken bırakılamaz
+    menu: Option<muda::Menu>,
+    menu_rows: Vec<popup::Entry>,
+    /// Adres kutusunda yazılı metin, önerileri ve listesi
+    typed: String,
+    typing: Arc<AtomicU64>,
+    hints: Vec<String>,
+    rows: Vec<Value>,
+    /// Ağ listesinden bir istek en son ne zaman tekrar gönderildi
+    repeated: Option<Instant>,
+    full_window: bool,
+    /// Tam ekran isteyen sekme, yoksa 0
+    full_page: u64,
     last_tick: Instant,
     quit: bool,
     closed_down: bool,
@@ -296,7 +331,7 @@ fn from_home(text: &str) -> PathBuf {
 }
 
 fn is_native(url: &str) -> bool {
-    address::is_native(url) || url == TEXT_PAGE
+    address::is_native(url) || url == TEXT_PAGE || Desk::own_kind(url)
 }
 
 /// Şeması ve sondaki bölüsü atılmış adres.
@@ -369,6 +404,8 @@ pub fn run(arguments: &[String], private: bool) {
     system::color_title_bar(&window, if settings.dark { [0x1f, 0x22, 0x29] } else { [0xff, 0xff, 0xff] });
     #[cfg(target_os = "macos")]
     let _menu = menu::install(&proxy);
+    #[cfg(not(target_os = "macos"))]
+    popup::listen(&proxy);
 
     if !private {
         let door = proxy.clone();
@@ -471,6 +508,7 @@ impl Desk {
 
         let html = interface(settings.dark);
         let post = proxy.clone();
+        let started = proxy.clone();
         #[cfg(target_os = "linux")]
         let fixed = host.fixed.clone();
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
@@ -488,8 +526,9 @@ impl Desk {
             .with_navigation_handler(|url| url.starts_with("tuy://") || url.starts_with("http://tuy.arayuz/"))
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
             // Linux'ta indirme işleyicileri ortaktır ve ilk eklenen kazanır: wry'nin varsayılanı klasörü değiştirmez
-            .with_download_started_handler(|url, path| {
+            .with_download_started_handler(move |url, path| {
                 *path = page::free_path(&url, path);
+                let _ = started.send_event(Event::DownloadStarted(url, path.clone()));
                 true
             })
             .with_ipc_handler(move |request| {
@@ -555,6 +594,17 @@ impl Desk {
             copied: None,
             imported: None,
             import_result: String::new(),
+            sources: Vec::new(),
+            downloads: if private { Vec::new() } else { Desk::load_downloads(&paths) },
+            menu: None,
+            menu_rows: Vec::new(),
+            typed: String::new(),
+            typing: Arc::default(),
+            hints: Vec::new(),
+            rows: Vec::new(),
+            repeated: None,
+            full_window: false,
+            full_page: 0,
             last_tick: Instant::now() - Duration::from_secs(8),
             quit: false,
             closed_down: false,
@@ -569,6 +619,11 @@ impl Desk {
 
     fn note(&self, text: &str, secs: u32) {
         self.tell_ui("bildir", &json!([text, secs]));
+    }
+
+    /// Düğmeli bildirim: (yazı, çalışacak komut)
+    fn note_with(&self, text: &str, secs: u32, actions: &[(&str, String)]) {
+        self.tell_ui("bildir", &json!([text, secs, actions]));
     }
 
     // --- Sekmeler ---
@@ -611,6 +666,10 @@ impl Desk {
         }
         self.active = id;
         self.find.clear();
+        if self.full_page != 0 && self.full_page != id {
+            self.full_page = 0;
+            self.update_full();
+        }
         // Sonradan kurulan ya da gösterilen sayfa listenin üstüne biner: her sekmede yenisi kurulur
         self.suggest = None;
         self.wake(id);
@@ -629,6 +688,7 @@ impl Desk {
             }
             (None, Some(tab)) if tab.url == address::API_PAGE => self.focus_ui("istek"),
             (None, Some(tab)) if tab.url.is_empty() => self.focus_ui("adres"),
+            (None, Some(tab)) if Desk::own_kind(&tab.url) => self.focus_ui("yonetim"),
             _ => {}
         }
     }
@@ -719,7 +779,7 @@ impl Desk {
         let tab = self.tabs.remove(at);
         self.waiting.retain(|w| w.0 != id);
         if !is_native(&tab.url) && !self.private {
-            self.closed.push(Entry { url: tab.url.clone(), title: tab.title.clone() });
+            self.closed.push(Entry::new(&tab.url, &tab.title));
             if self.closed.len() > 20 {
                 self.closed.remove(0);
             }
@@ -961,7 +1021,7 @@ impl Desk {
         for tab in self.tabs.iter().filter(|t| !t.url.is_empty() && t.url != TEXT_PAGE) {
             // "*" etkin sekmeyi gösterir
             let star = if tab.id == self.active { "*" } else { "" };
-            pages.push(Entry { url: format!("{star}{}", tab.url), title: tab.title.clone() });
+            pages.push(Entry::new(&format!("{star}{}", tab.url), &tab.title));
         }
         let session = store::format_pages(&pages);
         if session != self.session {
@@ -1047,7 +1107,7 @@ impl Desk {
                 tab.title = title.clone();
                 let url = tab.url.clone();
                 if !private {
-                    store::visit(&mut self.history, &url, &title);
+                    store::visit(&mut self.history, &url, &title, now());
                     self.history_changed = true;
                 }
             }
@@ -1079,6 +1139,21 @@ impl Desk {
             }
             Event::Run(command) => self.run(&command),
             Event::Note(text, secs) => self.note(&text, secs),
+            Event::ToApi(request) => {
+                self.run("api");
+                self.fill_request(&request);
+            }
+            Event::Bookmarks(path) => self.import_bookmarks(path),
+            Event::Hints(turn, hints) => self.hints_came(turn, hints),
+            Event::Found(of, count) => {
+                if of == self.find {
+                    self.tell_ui("bulunan", &json!(count));
+                }
+            }
+            Event::DownloadStarted(url, path) => self.download_started(url, path),
+            Event::DownloadDone(url, done) => self.download_done(&url, done),
+            Event::DownloadTick => self.download_tick(),
+            Event::Full(id, on) => self.page_full(id, on),
             Event::Answer(answer) => {
                 self.answer = answer["durum"].as_str().unwrap_or("").to_string();
                 self.tell_ui("yanit", &answer);
@@ -1210,7 +1285,7 @@ impl Desk {
         }
         tab.url = url.to_string();
         if !private {
-            store::visit(&mut self.history, url, "");
+            store::visit(&mut self.history, url, "", now());
             self.history_changed = true;
         }
     }
@@ -1250,6 +1325,10 @@ impl Desk {
                     log.see(net::Seen::Faked { method: text(0), url: text(1), status, bytes, took });
                     self.show_drawer();
                 }
+            }
+            // Yalnızca kullanıcı az önce tekrar gönder dediyse; metin sayfadan geldiği için gösterilmez
+            "tekrar" if self.repeated.take().is_some_and(|at| at.elapsed() < Duration::from_secs(60)) => {
+                self.note("Tekrar gönderilemedi: site bu isteğe izin vermedi ya da sunucuya ulaşılamadı. API istemcisinde açıp oradan gönderebilirsin", 9);
             }
             "konsol" => {
                 if let Some(said) = console::from_page(value) {
@@ -1310,17 +1389,7 @@ impl Desk {
                 self.place();
             }
             "git" => self.submit(&text(1)),
-            "yaz" => {
-                let open: Vec<(u64, Entry)> = self
-                    .tabs
-                    .iter()
-                    .filter(|t| t.id != self.active && !is_native(&t.url))
-                    .map(|t| (t.id, Entry { url: t.url.clone(), title: t.title.clone() }))
-                    .collect();
-                let mut rows = catalog::suggestions(&text(1), &open, &self.bookmarks, &self.history);
-                rows.retain(|(_, value)| !MISSING.contains(&value.trim_start_matches('>').trim()));
-                self.tell_ui("oneriler", &json!(rows));
-            }
+            "yaz" => self.typed(&text(1)),
             "tus" => {
                 if let Some(action) = keys::action(flag(1), flag(2), flag(3), &text(4)) {
                     self.run(action);
@@ -1357,8 +1426,12 @@ impl Desk {
                 }
             }
             "bul" => {
+                let changed = self.find != text(1);
                 self.find = text(1);
                 self.find_again(flag(2));
+                if changed {
+                    self.count_found();
+                }
             }
             "cekmece" => self.open_drawer(&text(1)),
             "ag-ayrinti" => {
@@ -1409,7 +1482,7 @@ impl Desk {
                 let _ = self.window.drag_window();
             }
             "buyut" => self.window.set_maximized(!self.window.is_maximized()),
-            _ => {}
+            name => _ = self.library_said(name, parts),
         }
     }
 
@@ -1703,9 +1776,29 @@ impl Desk {
                 self.note("cURL komutu panoya kopyalandı (çerezler eklenmedi)", 4);
             }
             "api" => {
-                self.run("api");
-                self.fill_request(&request);
+                // API istemcisi sayfanın dışındadır: oturumu, sitenin çerezleri başlık olarak eklenince taşınır
+                let Some(page) = self.current_page() else { return };
+                let (proxy, url) = (self.proxy.clone(), request.url.clone());
+                cookies::read(&page.view, &url, move |list| {
+                    let request = Request { headers: net::with_cookies(&request.headers, &request.url, &list), ..request.clone() };
+                    let _ = proxy.send_event(Event::ToApi(Box::new(request)));
+                });
             }
+            "tekrar" => {
+                let script = self.net().map(|log| log.repeat(n));
+                match (script, self.current_page()) {
+                    (Some(Ok(script)), Some(page)) => {
+                        page.run(&script);
+                        self.repeated = Some(Instant::now());
+                        // Yeni satır gelince seçilsin
+                        self.tell_ui("agTekrar", &json!([request.method, request.url]));
+                    }
+                    (Some(Err(reason)), _) => self.note(reason, 8),
+                    _ => self.note("Önce bir site aç", 4),
+                }
+            }
+            "sahte" => self.tell_ui("agSahte", &json!(n)),
+            "sekme" => _ = self.open(&request.url),
             _ => {}
         }
     }
@@ -1788,7 +1881,10 @@ impl Desk {
             return;
         }
         if !self.private {
-            store::save(&self.paths.request(), &curl::format(&request));
+            // Çerezler oturum anahtarıdır: son istek dosyasına yazılmaz
+            let lines: Vec<&str> = request.headers.lines().filter(|line| !line.trim_start().to_ascii_lowercase().starts_with("cookie:")).collect();
+            let kept = Request { headers: lines.join("\n"), ..request.clone() };
+            store::save(&self.paths.request(), &curl::format(&kept));
         }
         let proxy = self.proxy.clone();
         let request = match self.expand(&request) {
@@ -1811,7 +1907,42 @@ impl Desk {
         let id = self.active;
         match name {
             "yeni" => {
-                self.open("");
+                self.open(argument);
+            }
+            "git" => self.load(id, argument),
+            "dur" => {
+                if let Some(Tab { page: Some(page), loading, .. }) = self.tab(id) {
+                    page.stop();
+                    *loading = false;
+                }
+            }
+            "sekme-is" => self.tab_action(argument),
+            "ag-is" | "indirme" => {
+                let (action, n) = argument.split_once(' ').unwrap_or((argument, ""));
+                let n = n.parse::<u64>().unwrap_or(0);
+                if name == "ag-is" { self.net_action(action, n) } else { self.download_action(action, n) }
+            }
+            "gecmis" => self.open_own("tuy:gecmis"),
+            "indirilenler" => self.open_own("tuy:indirilenler"),
+            "indirme-klasoru" => system::open_external(&page::download_dir().to_string_lossy()),
+            "yer-imleri" => self.open_bookmarks(argument),
+            "yer-imi-sil" => {
+                self.bookmarks.retain(|b| b.url != argument);
+                self.save_bookmarks();
+            }
+            "yer-imi-al" => self.bring_bookmarks(argument),
+            "cubuk" => {
+                let on = !self.settings.bookmark_bar;
+                self.change_setting("yer_imi_cubugu", if on { "evet" } else { "hayir" });
+                if on && self.bookmarks.is_empty() {
+                    self.note("Yer imi çubuğu açık. İlk yer imini ekleyince görünür (Ctrl+D)", 6);
+                }
+            }
+            "tam-ekran" => self.toggle_full(),
+            "tarama-sil" => {
+                self.open_own("tuy:gecmis");
+                self.push();
+                self.tell_ui("taramaSil", &json!(null));
             }
             "gizli" => {
                 let program = std::env::current_exe().unwrap_or(PathBuf::from("tuy"));
@@ -2041,7 +2172,8 @@ impl Desk {
                     });
                 }
             }
-            "ayarlar" => open_file(&self.paths.settings()),
+            "ayarlar" => self.open_own("tuy:ayarlar"),
+            "ayar-dosyasi" => open_file(&self.paths.settings()),
             "engelle" => {
                 let path = self.paths.blocklist();
                 if !path.exists() {
@@ -2056,7 +2188,6 @@ impl Desk {
                     let _ = proxy.send_event(Event::Latest(http::latest_version()));
                 });
             }
-            "indirilenler" => system::open_external(&page::download_dir().to_string_lossy()),
             "yardim" | "" => self.show_text("Yardım", &help(cfg!(target_os = "macos"))),
             _ if MISSING.contains(&name) => self.note("Bu komut şimdilik yalnızca Linux sürümünde var", 5),
             _ => match tools::run(name, argument, now()) {
@@ -2088,6 +2219,16 @@ impl Desk {
         }
     }
 
+    fn count_found(&self) {
+        let Some(page) = self.current_page().filter(|_| !self.find.is_empty()) else { return };
+        let (proxy, of) = (self.proxy.clone(), self.find.clone());
+        let count = format!("(document.body?.innerText ?? '').toLowerCase().split({}.toLowerCase()).length - 1", json!(of));
+        page.ask(&count, move |answer| {
+            let count = answer.parse::<f64>().unwrap_or(0.0) as u64;
+            let _ = proxy.send_event(Event::Found(of.clone(), count));
+        });
+    }
+
     fn set_width(&mut self, width: f64) {
         self.end_compare();
         let id = self.active;
@@ -2100,7 +2241,8 @@ impl Desk {
 
     fn toggle_bookmark(&mut self) {
         let Some(tab) = self.current().filter(|t| !is_native(&t.url)) else { return };
-        let entry = Entry { url: tab.url.clone(), title: tab.title.clone() };
+        let entry = Entry::new(&tab.url, &tab.title);
+        let url = entry.url.clone();
         let before = self.bookmarks.len();
         self.bookmarks.retain(|b| b.url != entry.url);
         let added = self.bookmarks.len() == before;
@@ -2108,7 +2250,11 @@ impl Desk {
             self.bookmarks.push(entry);
         }
         store::save(&self.paths.bookmarks(), &store::format_pages(&self.bookmarks));
-        self.tell(added, "Yer imlerine eklendi", "Yer iminden çıkarıldı");
+        if added {
+            self.note_with("Yer imlerine eklendi", 6, &[("Düzenle", format!("yer-imleri {url}"))]);
+        } else {
+            self.note("Yer iminden çıkarıldı", 4);
+        }
     }
 
     fn show_text(&mut self, title: &str, text: &str) {
@@ -2219,6 +2365,8 @@ impl Desk {
             "API istemcisi".to_string()
         } else if tab.url.is_empty() {
             "Yeni sekme".to_string()
+        } else if let Some(name) = Desk::own_name(&tab.url) {
+            name.to_string()
         } else if !tab.title.is_empty() {
             tab.title.clone()
         } else {
@@ -2236,6 +2384,7 @@ impl Desk {
             ("", _) => "bos",
             (address::API_PAGE, _) => "api",
             (TEXT_PAGE, _) => "metin",
+            (url, _) if Desk::own_kind(url) => "yonetim",
             (_, Some(_)) => "hata",
             _ => "sayfa",
         };
@@ -2280,6 +2429,11 @@ impl Desk {
             // Her sütun: genişlik, soldan uzaklık, ekrandaki en
             "kiyas": self.compare.as_ref().map(|_| columns(self.area().2).1.iter().zip(SIDE_BY_SIDE).map(|(c, w)| json!([w, c.0, c.1])).collect::<Value>()),
             "yan": self.side,
+            "koyu": self.settings.dark,
+            "cubuk": self.bar_state(),
+            "indirme": self.download_state(),
+            // 1: pencere (F11), 2: sayfadaki video. macOS'in tam ekranında araç çubuğu durur
+            "tam": if self.full_page != 0 { 2 } else if self.full_window && !cfg!(target_os = "macos") { 1 } else { 0 },
             "sifre": tab.logins.as_ref().filter(|users| kind == "sayfa" && !users.is_empty()),
             "ram": used,
             "ram_sinif": level,
@@ -2337,6 +2491,7 @@ impl Desk {
             "sifre": self.login_state(),
             "pencere": self.window.inner_position().map(|at| json!([at.x, at.y, self.window.scale_factor()])).unwrap_or_default(),
             "kiyas": self.compare.as_ref().map(|c| c.others.len() + 1),
+            "yonetim": self.library_state(),
             "sahte": self.fakes.iter().map(|rule| rule.json()).collect::<Value>(),
         })
         .to_string()
@@ -2357,7 +2512,7 @@ fn help(mac: bool) -> String {
     if !mac {
         return text;
     }
-    text.replace("(Ctrl+M)", "(⌥⌘M)").replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘")
+    text.replace("Ctrl+Shift+Delete", "⇧⌘⌫").replace("Ctrl+H", "⌘Y").replace("(F11)", "(⌃⌘F)").replace("(Ctrl+M)", "(⌥⌘M)").replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘")
 }
 
 /// Ayar dosyasını metin düzenleyicide açar.

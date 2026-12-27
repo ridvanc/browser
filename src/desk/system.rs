@@ -11,7 +11,7 @@ pub struct Process {
     pub kb: u64,
 }
 
-pub use platform::{measure, open_external};
+pub use platform::{measure, open_external, reveal};
 
 /// macOS'in kendi ekran büyüteci.
 #[cfg(target_os = "macos")]
@@ -329,6 +329,16 @@ mod platform {
         ports().into_iter().filter(|(_, pid)| !service(*pid)).map(|(port, pid)| (port, name(pid))).collect()
     }
 
+    /// Dosyayı klasöründe seçili gösterir; dosya yoksa klasörü açar.
+    pub fn reveal(path: &std::path::Path) {
+        use std::os::windows::process::CommandExt;
+        if !path.exists() {
+            return path.parent().into_iter().for_each(|folder| open_external(&folder.to_string_lossy()));
+        }
+        // Windows'ta dosya adında çift tırnak olamaz: tırnak içine almak yeter
+        let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn();
+    }
+
     pub fn open_external(target: &str) {
         unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
     }
@@ -406,6 +416,14 @@ mod platform {
         found
     }
 
+    /// Dosyayı Finder'da seçili gösterir; dosya yoksa klasörü açar.
+    pub fn reveal(path: &std::path::Path) {
+        if !path.exists() {
+            return path.parent().into_iter().for_each(|folder| open_external(&folder.to_string_lossy()));
+        }
+        let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(path).spawn();
+    }
+
     pub fn open_external(target: &str) {
         let _ = std::process::Command::new("/usr/bin/open").arg(target).spawn();
     }
@@ -435,6 +453,10 @@ mod platform {
 
     pub fn listeners() -> Vec<(u16, String)> {
         crate::ram::dev_servers()
+    }
+
+    pub fn reveal(path: &std::path::Path) {
+        path.parent().into_iter().for_each(|folder| open_external(&folder.to_string_lossy()));
     }
 
     pub fn open_external(target: &str) {

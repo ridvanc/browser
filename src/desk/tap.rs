@@ -203,8 +203,10 @@ mod linux {
             let key = Rc::new(next.get().to_string());
             let method = request.http_method().map(|m| m.to_string()).unwrap_or_default();
             let url = request.uri().map(|u| u.to_string()).unwrap_or_default();
+            // WebKitGTK gövdeyi vermez
+            let body = |method: &str| matches!(method, "GET" | "HEAD" | "").then(String::new);
             let sent = |url: String, method: String, headers| Seen::Sent {
-                key: key.to_string(), method, url, kind: String::new(), headers, body: String::new(), time: time(),
+                key: key.to_string(), body: body(&method), method, url, kind: String::new(), headers, time: time(),
             };
             send(sent(url, method, lines!(request.http_headers())));
 
@@ -218,7 +220,7 @@ mod linux {
                 let method = request.http_method().map(|m| m.to_string()).unwrap_or_default();
                 let url = request.uri().map(|u| u.to_string()).unwrap_or_default();
                 let headers = lines!(request.http_headers());
-                post(Seen::Sent { key: name.to_string(), method, url, kind: String::new(), headers, body: String::new(), time: time() });
+                post(Seen::Sent { key: name.to_string(), body: body(&method), method, url, kind: String::new(), headers, time: time() });
                 None
             });
             let (post, name) = (send.clone(), key.clone());
@@ -338,7 +340,10 @@ fn chrome(name: &str, event: &serde_json::Value) -> Vec<Seen> {
                 url: text(&request["url"]),
                 kind: text(&event["type"]),
                 headers: lines(&request["headers"]),
-                body: text(&request["postData"]),
+                body: match request["postData"].as_str() {
+                    Some(body) => Some(body.to_string()),
+                    None => (request["hasPostData"] != true).then(String::new),
+                },
                 time,
             });
             out
@@ -424,14 +429,18 @@ mod mac {
     }
 
     fn sent(key: String, request: &NSURLRequest) -> Seen {
-        let body = request.HTTPBody().map(|data| String::from_utf8_lossy(&data.to_vec()).to_string());
+        // Metin olmayan gövde (dosya) bozulmadan taşınamaz: bilinmiyor sayılır
+        let body = match request.HTTPBody() {
+            Some(data) => String::from_utf8(data.to_vec()).ok(),
+            None => request.HTTPBodyStream().is_none().then(String::new),
+        };
         Seen::Sent {
             key,
             method: request.HTTPMethod().map(|m| m.to_string()).unwrap_or_default(),
             url: request.URL().and_then(|u| u.absoluteString()).map(|u| u.to_string()).unwrap_or_default(),
             kind: String::new(),
             headers: request.allHTTPHeaderFields().map(|h| lines(&h)).unwrap_or_default(),
-            body: body.unwrap_or_default(),
+            body,
             time: time(),
         }
     }
@@ -516,7 +525,7 @@ mod tests {
         let seen = chrome("Network.requestWillBeSent", &first);
         assert!(matches!(&seen[0], Seen::Redirected { key, status: 307, .. } if key == "7"));
         assert!(matches!(&seen[1], Seen::Sent { method, headers, body, time, .. }
-            if method == "POST" && headers == "A: 1\nB: 2\nB: 3\n" && body == "k=v" && *time == 1500.0));
+            if method == "POST" && headers == "A: 1\nB: 2\nB: 3\n" && body.as_deref() == Some("k=v") && *time == 1500.0));
         let answer = json!({ "requestId": "7", "response": { "status": 200, "mimeType": "text/css", "headers": {}, "fromDiskCache": true } });
         assert!(matches!(&chrome("Network.responseReceived", &answer)[0], Seen::Answered { status: 200, cached: true, .. }));
         assert!(matches!(&chrome("Network.loadingFinished", &json!({ "requestId": "7", "timestamp": 2, "encodedDataLength": 9.0 }))[0], Seen::Done { bytes: Some(9), .. }));

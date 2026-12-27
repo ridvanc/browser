@@ -154,7 +154,7 @@ pub fn suggestions(app: &App, typed: &str) -> Vec<(String, String)> {
     let mut open = Vec::new();
     for tab in app.tabs.borrow().iter() {
         if tab.id != app.active.get() && !tab.url.is_empty() {
-            open.push((tab.id, Page { url: tab.url.clone(), title: tab.title.clone() }));
+            open.push((tab.id, Page::new(&tab.url, &tab.title)));
         }
     }
     let mut rows = catalog::suggestions(typed, &open, &app.bookmarks.borrow(), &app.history.borrow());

@@ -29,7 +29,18 @@ pub fn problem(text: &str) -> Value {
     json!({ "durum": text, "sinif": "kotu", "basliklar": "", "govde": "" })
 }
 
+/// Kısa bir metin yanıtı; olmazsa sessizce `None`. Bekletmez: 4 saniyede vazgeçer.
+pub fn read(url: &str) -> Option<String> {
+    let request = Request { method: "GET".to_string(), url: url.to_string(), headers: "User-Agent: tuy".to_string(), body: String::new() };
+    let (code, _, _, body) = exchange_within(&request, 4, 256 * 1024).ok()?;
+    (code == 200).then(|| String::from_utf8_lossy(&body).to_string())
+}
+
 fn exchange(request: &Request) -> Result<(u16, String, String, Vec<u8>), Box<dyn std::error::Error>> {
+    exchange_within(request, 60, BODY_LIMIT)
+}
+
+fn exchange_within(request: &Request, secs: u64, limit: u64) -> Result<(u16, String, String, Vec<u8>), Box<dyn std::error::Error>> {
     // Kendinden imzalı sertifika yalnızca bu makinenin kendi adreslerinde kabul edilir
     let local = address::is_loopback(address::host_of(&request.url));
     let tls = ureq::tls::TlsConfig::builder()
@@ -38,7 +49,7 @@ fn exchange(request: &Request) -> Result<(u16, String, String, Vec<u8>), Box<dyn
         .disable_verification(local)
         .build();
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(60)))
+        .timeout_global(Some(Duration::from_secs(secs)))
         .http_status_as_error(false)
         .allow_non_standard_methods(true)
         // Yerel adrese giden istek sertifika denetimsizdir: başka makineye yönlenirse izlenmez
@@ -61,7 +72,7 @@ fn exchange(request: &Request) -> Result<(u16, String, String, Vec<u8>), Box<dyn
     for (name, value) in response.headers() {
         headers.push_str(&format!("{name}: {}\n", String::from_utf8_lossy(value.as_bytes())));
     }
-    let body = response.body_mut().with_config().limit(BODY_LIMIT).read_to_vec()?;
+    let body = response.body_mut().with_config().limit(limit).read_to_vec()?;
     Ok((status.as_u16(), status.canonical_reason().unwrap_or("").to_string(), headers, body))
 }
 

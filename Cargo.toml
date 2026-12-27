@@ -1,6 +1,6 @@
 [package]
 name = "tuy"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Yazılımcılar için az RAM kullanan tarayıcı"
@@ -8,7 +8,7 @@ publish = false
 
 [features]
 # Windows/macOS arayüzünü Linux'ta denemek için: cargo run --features masa
-masa = ["dep:wry", "dep:tao", "dep:gtk", "dep:webkit2gtk", "dep:serde_json", "dep:ureq", "dep:arboard", "dep:chacha20poly1305", "dep:psl"]
+masa = ["dep:wry", "dep:tao", "dep:gtk", "dep:webkit2gtk", "dep:serde_json", "dep:ureq", "dep:arboard", "dep:chacha20poly1305", "dep:psl", "dep:muda"]
 
 # Linux sürümünün hiç bağımlılığı yoktur: GTK ve WebKit'e doğrudan src/linux/ffi.rs üzerinden bağlanır.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
@@ -19,6 +19,7 @@ ureq = { version = "3", default-features = false, features = ["native-tls"] }
 arboard = { version = "3", default-features = false }
 chacha20poly1305 = "0.11"
 psl = "2"
+muda = { version = "0.22", default-features = false }
 rfd = { version = "0.18", default-features = false }
 pollster = "1"
 
@@ -32,6 +33,7 @@ ureq = { version = "3", default-features = false, features = ["native-tls"], opt
 arboard = { version = "3", default-features = false, optional = true }
 chacha20poly1305 = { version = "0.11", optional = true }
 psl = { version = "2", optional = true }
+muda = { version = "0.22", default-features = false, features = ["gtk3"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
@@ -53,7 +55,6 @@ windows = { version = "0.62", features = [
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-muda = { version = "0.22", default-features = false }
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = "0.3"

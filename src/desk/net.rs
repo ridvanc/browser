@@ -5,6 +5,7 @@
 
 use crate::address;
 use crate::curl::{self, Request};
+use super::cookies::Cookie;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -20,7 +21,8 @@ pub const PAST: &str = "performance.getEntriesByType('navigation').concat(perfor
 #[derive(Debug, Clone)]
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub enum Seen {
-    Sent { key: String, method: String, url: String, kind: String, headers: String, body: String, time: f64 },
+    /// `body` yerine `None`: gövde var ama motor vermedi (dosya yükleme gibi)
+    Sent { key: String, method: String, url: String, kind: String, headers: String, body: Option<String>, time: f64 },
     Answered { key: String, status: u16, mime: String, headers: String, cached: bool, bytes: Option<u64> },
     /// Yönlendirme: aynı anahtarla yeni bir `Sent` gelir
     Redirected { key: String, status: u16, headers: String, time: f64 },
@@ -45,6 +47,8 @@ struct Entry {
     error: String,
     headers: String,
     body: String,
+    /// Gövdenin tamamı bilinmiyor: çok uzun ya da motor vermedi
+    partial: bool,
     answer: String,
     /// İzleyici açılmadan önce gitmiş; başlıkları bilinmez
     past: bool,
@@ -153,7 +157,9 @@ impl Log {
                 }
                 // WebView2 engelleneni de bildirir; hangisinin önce geleceği belli değildir
                 let blocked = self.items.iter().rev().take(50).find(|e| e.blocked && e.method.is_empty() && e.url == url).map(|e| e.n);
-                let fresh = Entry { method, url, kind: kind(&given, ""), headers: cut(headers), body: cut(body), started: time, ..Entry::default() };
+                let partial = body.as_ref().is_none_or(|body| body.len() > LONGEST);
+                let body = body.unwrap_or_default();
+                let fresh = Entry { method, url, partial, kind: kind(&given, ""), headers: cut(headers), body: cut(body), started: time, ..Entry::default() };
                 let n = match blocked.and_then(|n| self.item(n)) {
                     Some(entry) => {
                         *entry = Entry { n: entry.n, blocked: true, changed: true, ..fresh };
@@ -349,6 +355,45 @@ impl Log {
         Some(json!({ "n": n, "basliklar": entry.headers, "govde": entry.body, "yanit": entry.answer, "icerik": entry.mime }))
     }
 
+    /// İsteği açık sayfadan yeniden yollayan betik: sayfanın çerezleri ve yetkileriyle gider.
+    pub fn repeat(&self, n: u64) -> Result<String, &'static str> {
+        let entry = self.items.iter().find(|e| e.n == n).ok_or("Bu istek artık listede yok")?;
+        let request = self.request(n).ok_or("Bu istek artık listede yok")?;
+        if entry.past && matches!(entry.kind, "veri" | "") {
+            return Err("Bu istek izleyici açılmadan önce gitti, yöntemi ve gövdesi bilinmiyor. Önce sayfayı yenile");
+        }
+        let plain = matches!(request.method.as_str(), "GET" | "HEAD");
+        if entry.partial && !plain {
+            return Err("Gövdenin tamamı bilinmiyor (çok büyük ya da dosya yükleme), tekrar gönderilemiyor");
+        }
+        // Sayfanın koyamayacağı başlıkları tarayıcı kendisi ekler
+        let skip = ["cookie", "origin", "referer", "user-agent"];
+        let headers: Vec<(String, String)> =
+            curl::header_lines(&request.headers).into_iter().filter(|(name, _)| !skip.contains(&name.to_ascii_lowercase().as_str())).map(|(n, v)| (n.to_string(), v.to_string())).collect();
+        let allows = curl::header_lines(&entry.answer)
+            .into_iter()
+            .any(|(name, value)| name.eq_ignore_ascii_case("access-control-allow-credentials") && value.eq_ignore_ascii_case("true"));
+        let options = json!({
+            "method": request.method,
+            "headers": headers,
+            "body": if plain || request.body.is_empty() { Value::Null } else { json!(request.body) },
+            "cache": "no-store",
+            // Resim, betik gibi başka siteden gelenler izin istemeden gider; veri isteği izinle gitmişti
+            "elsewhere": if entry.kind == "veri" { "cors" } else { "no-cors" },
+            "allows": allows,
+        });
+        Ok(format!(
+            "(() => {{
+              const {{ elsewhere, allows, body, ...rest }} = {options};
+              const url = {};
+              const own = new URL(url, location.href).origin === location.origin;
+              fetch(url, {{ ...rest, body: body ?? undefined, mode: own ? 'cors' : elsewhere, credentials: own || allows || elsewhere === 'no-cors' ? 'include' : 'omit' }})
+                .catch((error) => window.ipc?.postMessage('tekrar:' + error));
+            }})()",
+            json!(request.url)
+        ))
+    }
+
     /// İsteğin API istemcisinde ya da cURL ile yinelenebilir hali.
     pub fn request(&self, n: u64) -> Option<Request> {
         let entry = self.items.iter().find(|e| e.n == n)?;
@@ -365,6 +410,23 @@ impl Log {
         let method = if entry.method.is_empty() { "GET".to_string() } else { entry.method.clone() };
         Some(Request { method, url: entry.url.clone(), headers: headers.join("\n"), body: entry.body.clone() })
     }
+}
+
+/// Yol ve şifreli bağlantı koşuluna uyan çerezler, `Cookie` başlığı olarak eklenir.
+pub fn with_cookies(headers: &str, url: &str, cookies: &[Cookie]) -> String {
+    if curl::header_lines(headers).iter().any(|(name, _)| name.eq_ignore_ascii_case("cookie")) {
+        return headers.to_string();
+    }
+    let path = url.split_once("://").and_then(|(_, rest)| rest.find('/').map(|at| &rest[at..])).unwrap_or("/");
+    let path = path.split(['?', '#']).next().unwrap_or("/");
+    let secure = url.starts_with("https://") || address::is_loopback(address::host_of(url));
+    let under = |of: &str| of.is_empty() || of == "/" || path == of || path.starts_with(&format!("{}/", of.trim_end_matches('/')));
+    let pairs: Vec<String> =
+        cookies.iter().filter(|c| under(&c.path) && (secure || !c.secure)).map(|c| format!("{}={}", c.name, c.value)).collect();
+    if pairs.is_empty() {
+        return headers.to_string();
+    }
+    format!("{headers}\nCookie: {}", pairs.join("; ")).trim_start().to_string()
 }
 
 fn row(entry: &Entry, own: &str) -> Value {
@@ -394,7 +456,7 @@ mod tests {
 
     fn sent(key: &str, url: &str, kind: &str, time: f64) -> Seen {
         let headers = "Accept: */*\nsec-fetch-mode: cors\nX-Ad: 1".to_string();
-        Seen::Sent { key: key.into(), method: "GET".into(), url: url.into(), kind: kind.into(), headers, body: String::new(), time }
+        Seen::Sent { key: key.into(), method: "GET".into(), url: url.into(), kind: kind.into(), headers, body: Some(String::new()), time }
     }
 
     fn answered(key: &str, status: u16, mime: &str) -> Seen {
@@ -429,6 +491,40 @@ mod tests {
         assert!(log.changes().is_none());
         log.see(Seen::Failed { key: "2".into(), reason: "koptu".into(), time: 101.0 });
         assert_eq!(log.changes().unwrap()["satirlar"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn repeats_with_the_same_request() {
+        let post = |key: &str, url: &str, body: Option<&str>| Seen::Sent {
+            key: key.into(), method: "POST".into(), url: url.into(), kind: "Fetch".into(), body: body.map(|b| b.to_string()), time: 0.0,
+            headers: "Content-Type: application/json\nCookie: a=1\nReferer: https://a.com/\nX-Ad: 1".into(),
+        };
+        let mut log = Log::new("https://a.com/");
+        log.see(post("1", "https://a.com/x", Some("{\"a\":\"</script>\"}")));
+        log.see(post("2", "https://b.com/x", None));
+        log.see(post("3", "https://b.com/x", Some(&"x".repeat(LONGEST + 1))));
+        let script = log.repeat(1).unwrap();
+        assert!(script.contains(r#""method":"POST""#) && script.contains(r#"["X-Ad","1"]"#) && script.contains("https://a.com/x"));
+        assert!(!script.contains("Cookie") && !script.contains("Referer"));
+        assert!(log.repeat(2).unwrap_err().contains("Gövdenin tamamı"));
+        assert!(log.repeat(3).is_err() && log.repeat(9).is_err());
+        // İzleyiciden önce gidenlerden yalnızca türü yöntemini belli edenler
+        log.clear();
+        log.fill(r#"[["https://a.com/api","fetch",5,9.4,77,0],["https://a.com/a.png","img",5,9.4,77,0]]"#, true);
+        let past: Vec<bool> = log.all().iter().map(|row| log.repeat(row["n"].as_u64().unwrap()).is_ok()).collect();
+        assert_eq!(past, [false, true]);
+    }
+
+    #[test]
+    fn session_goes_to_the_api_client() {
+        let cookie = |name: &str, path: &str, secure| Cookie {
+            name: name.into(), value: "1".into(), domain: "a.com".into(), path: path.into(), expires: None, secure, http_only: true, same_site: String::new(),
+        };
+        let all = [cookie("kok", "/", false), cookie("yol", "/api", false), cookie("baska", "/apix", false), cookie("sifreli", "/", true)];
+        assert_eq!(with_cookies("X: 1", "https://a.com/api/b?c=/apix", &all), "X: 1\nCookie: kok=1; yol=1; sifreli=1");
+        assert_eq!(with_cookies("", "http://a.com", &all), "Cookie: kok=1");
+        assert_eq!(with_cookies("cookie: z=2", "https://a.com/", &all), "cookie: z=2");
+        assert_eq!(with_cookies("X: 1", "https://a.com/", &[]), "X: 1");
     }
 
     #[test]

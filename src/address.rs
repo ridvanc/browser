@@ -13,6 +13,9 @@ pub enum Input {
 /// API istemcisi. Web sayfası değil, yerel ekrandır.
 pub const API_PAGE: &str = "tuy:api";
 
+/// Tüy'ün kendi sayfaları; Linux arayüzünde (GTK) yoktur.
+pub const OWN_PAGES: &[&str] = &["tuy:gecmis", "tuy:yer-imleri", "tuy:indirilenler", "tuy:ayarlar"];
+
 /// Süreç açmadan, yerel arayüzle gösterilen sekmeler (boş sekme ve API istemcisi).
 pub fn is_native(url: &str) -> bool {
     url.is_empty() || url == API_PAGE
@@ -82,7 +85,7 @@ pub fn file_path(url: &str) -> Option<String> {
     }
 }
 
-fn fill(template: &str, query: &str) -> String {
+pub fn fill(template: &str, query: &str) -> String {
     template.replace("%s", &encode(query))
 }
 
@@ -94,7 +97,7 @@ fn as_url(text: &str) -> Option<String> {
             return Some(text.to_string());
         }
     }
-    if lower == API_PAGE {
+    if lower == API_PAGE || (cfg!(not(gtk)) && OWN_PAGES.contains(&lower.as_str())) {
         return Some(lower);
     }
     if text.starts_with('/') {

@@ -552,7 +552,7 @@ impl App {
                 continue;
             }
             let mark = if tab.id == self.active.get() { "*" } else { "" };
-            pages.push(Page { url: format!("{mark}{}", tab.url), title: tab.title });
+            pages.push(Page::new(&format!("{mark}{}", tab.url), &tab.title));
         }
         store::format_pages(&pages)
     }
@@ -591,7 +591,7 @@ impl App {
             bookmarks.retain(|b| b.url != tab.url);
             let added = bookmarks.len() == before;
             if added {
-                bookmarks.push(Page { url: tab.url, title: tab.title });
+                bookmarks.push(Page::new(&tab.url, &tab.title));
             }
             added
         };

@@ -16,7 +16,20 @@ pub const KEYS: &[(bool, bool, &str, &str)] = &[
     (true, false, "u", "kaynak"),
     (true, true, "m", "genislik-dongu"),
     (true, false, "e", "api"),
-    (true, false, "j", "not"),
+    (true, true, "y", "not"),
+    (true, false, "j", "indirilenler"),
+    (true, false, "h", "gecmis"),
+    (true, true, "o", "yer-imleri"),
+    (true, true, "b", "cubuk"),
+    (true, true, "delete", "tarama-sil"),
+    (true, false, ",", "ayarlar"),
+    (true, false, "n", "yeni"),
+    (true, true, "w", "cik"),
+    (true, false, "f4", "kapat"),
+    (true, false, "g", "bul-sonraki"),
+    (true, true, "g", "bul-onceki"),
+    (false, false, "f6", "adres"),
+    (false, false, "f11", "tam-ekran"),
     (true, true, "e", "ag"),
     (true, true, "j", "konsol"),
     (true, true, "d", "depo"),
@@ -58,6 +71,7 @@ pub fn action(primary: bool, shift: bool, alt: bool, key: &str) -> Option<&'stat
         return match key {
             "left" if !primary => Some("geri"),
             "right" if !primary => Some("ileri"),
+            "d" if !primary => Some("adres"),
             _ => None,
         };
     }
@@ -76,6 +90,8 @@ pub fn name(code: u32) -> String {
         0x22 => "pagedown".to_string(),
         0x25 => "left".to_string(),
         0x27 => "right".to_string(),
+        0x2e => "delete".to_string(),
+        0xbc => ",".to_string(),
         0x6b | 0xbb => "+".to_string(),
         0x6d | 0xbd => "-".to_string(),
         _ => String::new(),
@@ -87,11 +103,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn no_key_does_two_things() {
+        for (i, key) in KEYS.iter().enumerate() {
+            assert!(!KEYS[..i].iter().any(|k| (k.0, k.1, k.2) == (key.0, key.1, key.2)), "{key:?}");
+        }
+    }
+
+    #[test]
     fn finds_actions() {
         assert_eq!(action(true, false, false, "t"), Some("yeni"));
         assert_eq!(action(true, true, false, "t"), Some("geri-al"));
         assert_eq!(action(false, false, true, "left"), Some("geri"));
         assert_eq!(action(true, false, true, "e"), None);
+        assert_eq!(action(false, false, true, "d"), Some("adres"));
+        assert_eq!(action(true, false, true, "d"), None);
+        assert_eq!(action(true, true, false, &name(0x2e)), Some("tarama-sil"));
         assert_eq!(action(false, false, false, "t"), None);
         assert_eq!(action(true, false, false, &name(0x31)), Some("sekme 1"));
         assert_eq!(action(false, false, false, &name(0x74)), Some("yenile"));

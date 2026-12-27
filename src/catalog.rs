@@ -7,11 +7,17 @@ pub const LIST: &[(&str, &str, &str)] = &[
     ("yeni", "Yeni sekme", "Ctrl+T"),
     ("gizli", "Gizli pencere", "Ctrl+Shift+N"),
     ("bul", "Sayfada bul", "Ctrl+F"),
+    ("gecmis", "Geçmiş", "Ctrl+H"),
+    ("yer-imleri", "Yer imleri", "Ctrl+Shift+O"),
+    ("yer-imi-al", "Chrome'dan yer imi al", ""),
+    ("cubuk", "Yer imi çubuğunu göster/gizle", "Ctrl+Shift+B"),
+    ("tam-ekran", "Tam ekran", "F11"),
+    ("tarama-sil", "Tarama verilerini sil", "Ctrl+Shift+Delete"),
     ("api", "API istemcisi", "Ctrl+E"),
     ("sahte", "Sahte yanıtlar", ""),
     ("istek ", "Kayıtlı isteği gönder", ""),
     ("ortam ", "API ortamını seç", ""),
-    ("not", "Not defteri", "Ctrl+J"),
+    ("not", "Not defteri", "Ctrl+Shift+Y"),
     ("ag", "Ağ izleyici", "Ctrl+Shift+E"),
     ("konsol", "Konsol", "Ctrl+Shift+J"),
     ("depo", "Çerezler ve sayfa depoları", "Ctrl+Shift+D"),
@@ -38,8 +44,9 @@ pub const LIST: &[(&str, &str, &str)] = &[
     ("engelle", "Engelleme listemi düzenle", ""),
     ("yan", "Sekmeleri yana al", "Ctrl+B"),
     ("yazdir", "Yazdır", "Ctrl+P"),
-    ("indirilenler", "İndirilenler klasörü", ""),
-    ("ayarlar", "Ayar dosyası", ""),
+    ("indirilenler", "İndirilenler", "Ctrl+J"),
+    ("ayarlar", "Ayarlar", "Ctrl+,"),
+    ("ayar-dosyasi", "Ayar dosyasını aç", ""),
     ("b64 ", "Base64 yap", ""),
     ("b64coz ", "Base64 çöz", ""),
     ("url ", "URL kodla", ""),
@@ -54,7 +61,9 @@ pub const LIST: &[(&str, &str, &str)] = &[
 
 /// Linux arayüzünde (GTK) henüz olmayan komutlar.
 #[cfg(any(gtk, test))]
-pub const NOT_ON_GTK: &[&str] = &["ag", "konsol", "depo", "cerez", "yerel", "istek", "ortam", "sahte", "yan-yana", "guncelle", "sifre", "doldur", "sifre-al"];
+pub const NOT_ON_GTK: &[&str] = &[
+    "ag", "konsol", "depo", "cerez", "yerel", "istek", "ortam", "sahte", "yan-yana", "guncelle", "sifre", "doldur", "sifre-al",
+    "gecmis", "yer-imleri", "yer-imi-al", "cubuk", "tam-ekran", "tarama-sil", "ayar-dosyasi"];
 
 /// Yardım metninden verilen komutların satırlarını çıkarır.
 pub fn without(help: &str, commands: &[&str]) -> String {
@@ -104,7 +113,7 @@ mod tests {
 
     #[test]
     fn rows_for_commands_tabs_and_pages() {
-        let page = |url: &str, title: &str| Page { url: url.to_string(), title: title.to_string() };
+        let page = Page::new;
         let open = [(7, page("https://a.test/x", "Alfa"))];
         let rows = suggestions("alfa", &open, &[page("https://alfa.test/", "")], &[]);
         assert_eq!(rows[0].1, "sekme:7");

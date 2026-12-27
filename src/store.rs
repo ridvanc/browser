@@ -21,6 +21,12 @@ pub struct Settings {
     pub dark: bool,
     /// Sekmeler üstte değil solda
     pub side_tabs: bool,
+    /// Yer imleri araç çubuğunun altında
+    pub bookmark_bar: bool,
+    /// Yazarken arama motorundan öneri istenir (Windows ve macOS)
+    pub hints: bool,
+    /// Boşsa arama motorununki kullanılır
+    pub hint_template: String,
     pub searches: Vec<(String, String)>,
 }
 
@@ -35,6 +41,9 @@ pub fn parse_settings(text: &str) -> Settings {
         restore_session: true,
         dark: true,
         side_tabs: false,
+        bookmark_bar: false,
+        hints: true,
+        hint_template: String::new(),
         searches: Vec::new(),
     };
     for line in text.lines() {
@@ -67,10 +76,31 @@ pub fn parse_settings(text: &str) -> Settings {
             ("oturumu_geri_yukle", _) => s.restore_session = yes,
             ("koyu_tema", _) => s.dark = yes,
             ("yan_sekmeler", _) => s.side_tabs = yes,
+            ("yer_imi_cubugu", _) => s.bookmark_bar = yes,
+            ("arama_onerileri", _) => s.hints = yes,
+            ("oneri_adresi", _) => s.hint_template = value.to_string(),
             _ => {}
         }
     }
     s
+}
+
+/// Ayar dosyasında tek bir değeri değiştirir; açıklamalar ve öteki satırlar olduğu gibi kalır.
+#[cfg_attr(gtk, allow(dead_code))]
+pub fn put_setting(text: &str, key: &str, value: &str) -> String {
+    let value = clean(value);
+    let mut lines: Vec<String> = text.lines().map(|line| line.to_string()).collect();
+    let is_it = |line: &str| line.split_once('=').is_some_and(|(name, _)| name.trim() == key);
+    match lines.iter_mut().rev().find(|line| is_it(line)) {
+        Some(line) => {
+            let start = line.find('=').expect("yukarıda bulundu") + 1;
+            line.truncate(start);
+            line.push(' ');
+            line.push_str(value.trim());
+        }
+        None => lines.push(format!("{key} = {}", value.trim())),
+    }
+    lines.join("\n") + "\n"
 }
 
 fn set_search(searches: &mut Vec<(String, String)>, name: &str, template: &str) {
@@ -81,19 +111,29 @@ fn set_search(searches: &mut Vec<(String, String)>, name: &str, template: &str) 
     searches.push((name.to_string(), template.to_string()));
 }
 
-/// Adres + başlık. Dosyada satır başına `adres<TAB>başlık`.
-#[derive(Debug, Clone, PartialEq)]
+/// Adres + başlık. Dosyada satır başına `adres<TAB>başlık<TAB>ek`.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Page {
     pub url: String,
     pub title: String,
+    /// Geçmişte ve indirilenlerde zamanı (unix saniyesi), yer iminde klasörü; bilinmiyorsa boş
+    pub extra: String,
+}
+
+impl Page {
+    pub fn new(url: &str, title: &str) -> Page {
+        Page { url: url.to_string(), title: title.to_string(), extra: String::new() }
+    }
 }
 
 pub fn parse_pages(text: &str) -> Vec<Page> {
     let mut pages = Vec::new();
     for line in text.lines() {
-        let (url, title) = line.split_once('\t').unwrap_or((line, ""));
-        if !url.trim().is_empty() {
-            pages.push(Page { url: url.trim().to_string(), title: title.trim().to_string() });
+        let mut parts = line.splitn(3, '\t').map(|part| part.trim().to_string());
+        let mut next = || parts.next().unwrap_or_default();
+        let page = Page { url: next(), title: next(), extra: next() };
+        if !page.url.is_empty() {
+            pages.push(page);
         }
     }
     pages
@@ -105,6 +145,10 @@ pub fn format_pages(pages: &[Page]) -> String {
         out.push_str(&clean(&page.url));
         out.push('\t');
         out.push_str(&clean(&page.title));
+        if !page.extra.is_empty() {
+            out.push('\t');
+            out.push_str(&clean(&page.extra));
+        }
         out.push('\n');
     }
     out
@@ -115,7 +159,7 @@ fn clean(text: &str) -> String {
 }
 
 /// Ziyareti geçmişin sonuna taşır; en yeni en sondadır.
-pub fn visit(history: &mut Vec<Page>, url: &str, title: &str) {
+pub fn visit(history: &mut Vec<Page>, url: &str, title: &str, now: u64) {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return;
     }
@@ -126,7 +170,7 @@ pub fn visit(history: &mut Vec<Page>, url: &str, title: &str) {
             title = old.title;
         }
     }
-    history.push(Page { url: url.to_string(), title });
+    history.push(Page { url: url.to_string(), title, extra: now.to_string() });
     if history.len() > HISTORY_LIMIT {
         let extra = history.len() - HISTORY_LIMIT;
         history.drain(..extra);
@@ -161,6 +205,38 @@ pub fn suggest(typed: &str, bookmarks: &[Page], history: &[Page], limit: usize) 
         }
     }
     found
+}
+
+/// Yazılanın devamı: "git" → ("github.com/", "https://github.com/"). İkincisi gidilecek tam adrestir.
+/// Yol yazılıyorsa bir sonraki `/` imine kadar tamamlar.
+#[cfg_attr(gtk, allow(dead_code))]
+pub fn complete(typed: &str, bookmarks: &[Page], history: &[Page]) -> Option<(String, String)> {
+    if typed.is_empty() || !typed.is_ascii() || typed.contains([' ', '>', '?', '#', '@']) || typed.contains("://") {
+        return None;
+    }
+    // Alan adında büyük küçük harf ayrılmaz, yolda ayrılır
+    let (host, path) = typed.split_at(typed.find('/').unwrap_or(typed.len()));
+    let wanted = format!("{}{path}", host.to_ascii_lowercase());
+    for page in bookmarks.iter().chain(history.iter().rev()) {
+        let Some((scheme, rest)) = page.url.split_once("://") else { continue };
+        if !matches!(scheme, "http" | "https") {
+            continue;
+        }
+        let shown = if wanted.starts_with("www.") { rest } else { rest.strip_prefix("www.").unwrap_or(rest) };
+        let Some(left) = shown.strip_prefix(wanted.as_str()) else { continue };
+        let more = match left.find(['/', '?', '#']) {
+            Some(at) if left[at..].starts_with('/') => at + 1,
+            Some(at) => at,
+            None => left.len(),
+        };
+        if more == 0 {
+            continue;
+        }
+        let hidden = rest.len() - shown.len();
+        let end = wanted.len() + more;
+        return Some((format!("{typed}{}", &left[..more]), format!("{scheme}://{}", &rest[..hidden + end])));
+    }
+    None
 }
 
 pub struct Paths {
@@ -222,6 +298,11 @@ impl Paths {
     pub fn history(&self) -> PathBuf {
         self.data.join("gecmis.tsv")
     }
+    /// Dosya yolu, geldiği adres, zamanı
+    #[cfg(not(gtk))]
+    pub fn downloads(&self) -> PathBuf {
+        self.data.join("indirilenler.tsv")
+    }
     pub fn notes(&self) -> PathBuf {
         self.data.join("notlar.txt")
     }
@@ -272,7 +353,7 @@ mod tests {
     use super::*;
 
     fn page(url: &str, title: &str) -> Page {
-        Page { url: url.to_string(), title: title.to_string() }
+        Page::new(url, title)
     }
 
     #[test]
@@ -290,6 +371,8 @@ mod tests {
         assert_eq!(from_file.restore_session, built_in.restore_session);
         assert_eq!(from_file.dark, built_in.dark);
         assert_eq!(from_file.side_tabs, built_in.side_tabs);
+        assert_eq!(from_file.bookmark_bar, built_in.bookmark_bar);
+        assert_eq!(from_file.hints, built_in.hints);
         assert!(from_file.searches.iter().any(|(name, _)| name == "gh"));
         assert!(from_file.searches.iter().any(|(name, _)| name.is_empty()));
     }
@@ -306,23 +389,56 @@ mod tests {
 
     #[test]
     fn pages_round_trip() {
-        let pages = vec![page("https://a.b/", "Bir\tiki\nüç"), page("https://c.d/", "")];
+        let filed = Page { extra: "İş\tproje".to_string(), ..page("https://e.f/", "") };
+        let pages = vec![page("https://a.b/", "Bir\tiki\nüç"), page("https://c.d/", ""), filed];
         let back = parse_pages(&format_pages(&pages));
-        assert_eq!(back, vec![page("https://a.b/", "Bir iki üç"), page("https://c.d/", "")]);
+        let filed = Page { extra: "İş proje".to_string(), ..page("https://e.f/", "") };
+        assert_eq!(back, vec![page("https://a.b/", "Bir iki üç"), page("https://c.d/", ""), filed]);
+        // Eski sürümün iki sütunlu dosyası
+        assert_eq!(parse_pages("https://a.b/\tBaşlık\n"), vec![page("https://a.b/", "Başlık")]);
     }
 
     #[test]
     fn history_moves_and_limits() {
         let mut history = Vec::new();
-        visit(&mut history, "https://a/", "A");
-        visit(&mut history, "https://b/", "B");
-        visit(&mut history, "https://a/", "");
-        visit(&mut history, "about:blank", "");
-        assert_eq!(history, vec![page("https://b/", "B"), page("https://a/", "A")]);
+        visit(&mut history, "https://a/", "A", 1);
+        visit(&mut history, "https://b/", "B", 2);
+        visit(&mut history, "https://a/", "", 3);
+        visit(&mut history, "about:blank", "", 4);
+        let seen = |url: &str, title: &str, when: &str| Page { extra: when.to_string(), ..page(url, title) };
+        assert_eq!(history, vec![seen("https://b/", "B", "2"), seen("https://a/", "A", "3")]);
         for i in 0..HISTORY_LIMIT + 5 {
-            visit(&mut history, &format!("https://x/{i}"), "");
+            visit(&mut history, &format!("https://x/{i}"), "", 5);
         }
         assert_eq!(history.len(), HISTORY_LIMIT);
+    }
+
+    #[test]
+    fn one_setting_changes_and_the_rest_stays() {
+        let text = "# açıklama\ngpu = hayir\nara     = https://a/%s\n# gpu = x\n";
+        assert_eq!(put_setting(text, "gpu", "evet"), "# açıklama\ngpu = evet\nara     = https://a/%s\n# gpu = x\n");
+        assert_eq!(put_setting(text, "ara", "https://b/?q=%s"), "# açıklama\ngpu = hayir\nara     = https://b/?q=%s\n# gpu = x\n");
+        assert_eq!(put_setting("a = 1", "yeni", "x\ny"), "a = 1\nyeni = x y\n");
+        assert!(parse_settings(&put_setting(DEFAULT_SETTINGS, "yan_sekmeler", "evet")).side_tabs);
+    }
+
+    #[test]
+    fn completes_known_addresses() {
+        let bookmarks = vec![page("https://www.gitlab.com/x", "")];
+        let history = vec![page("http://localhost:3000/panel/a?gizli=1", ""), page("https://github.com/a/B/c", ""), page("file:///g", "")];
+        let done = |typed: &str| complete(typed, &bookmarks, &history);
+        let pair = |a: &str, b: &str| Some((a.to_string(), b.to_string()));
+        assert_eq!(done("gi"), pair("gitlab.com/", "https://www.gitlab.com/"));
+        assert_eq!(done("www.g"), pair("www.gitlab.com/", "https://www.gitlab.com/"));
+        assert_eq!(done("GitH"), pair("GitHub.com/", "https://github.com/"));
+        assert_eq!(done("github.com/a/"), pair("github.com/a/B/", "https://github.com/a/B/"));
+        assert_eq!(done("github.com/a/b"), None);
+        assert_eq!(done("loc"), pair("localhost:3000/", "http://localhost:3000/"));
+        // Sorgudaki belirteç adres kutusuna düşmez
+        assert_eq!(done("localhost:3000/panel/"), pair("localhost:3000/panel/a", "http://localhost:3000/panel/a"));
+        for typed in ["", "x", ">gi", "git hub", "ğ", "https://gi"] {
+            assert_eq!(done(typed), None, "{typed}");
+        }
     }
 
     #[test]

@@ -45,6 +45,8 @@ class Yanit(http.server.BaseHTTPRequestHandler):
             tur, govde = "text/javascript", "window.reklam=1"
         elif yol == "/api":
             tur, govde = "application/json", json.dumps({"ad": "tüy", "liste": [1, {"a": None}]})
+        elif yol == "/oneri":
+            tur, govde = "application/json", json.dumps(["", ["tüy kalem", "tüy nedir"]])
         elif yol in ("/dosya.bin", "/alan"):
             govde = ""
         elif yol == "/spa/ikinci":
@@ -132,6 +134,11 @@ def durum():
 def etkin():
     d = durum()
     return next((s for s in d["sekmeler"] if s["etkin"]), {}) if d else {}
+
+
+def yonetim(ad):
+    """Tüy'ün kendi ekranlarının durumu: geçmiş, yer imleri, indirilenler, açılan son sağ tık menüsü, öneriler..."""
+    return durum()["yonetim"][ad]
 
 
 def ag(son):
@@ -295,8 +302,59 @@ def enter():
     return subprocess.run(komut, capture_output=True).returncode == 0
 
 
+def fare(komut):
+    subprocess.run(["xdotool", *komut.split()])
+
+
+def kendi_sayfalari():
+    """Geçmiş, yer imleri, ayarlar, tam ekran."""
+    for komut in ("gecmis", "indirilenler", "ayarlar"):
+        tuy(">" + komut)
+        bekle(f"kendi sayfası: {komut}", lambda: etkin()["adres"] == "tuy:" + komut, 6)
+        time.sleep(0.7)
+        resim("16-" + komut)
+    adet = len(durum()["sekmeler"])
+    tuy(">gecmis")
+    bekle("kendi sayfası ikinci kez açılmıyor", lambda: etkin()["adres"] == "tuy:gecmis" and len(durum()["sekmeler"]) <= adet, 6)
+    tuy(">git " + kok + "/uzun")
+    bekle("kendi sayfasından siteye gidiliyor", lambda: etkin()["baslik"] == "Uzun")
+    tuy(">yer-imi")
+    bekle("yer imi ekleniyor", lambda: yonetim("yer_imleri") == [[kok + "/uzun", "Uzun", ""]], 6)
+    dosya = os.path.join(ev, "Bookmarks")
+    json.dump({"roots": {"bookmark_bar": {"type": "folder", "name": "Bar", "children": [
+        {"type": "url", "name": "Örnek", "url": "https://ornek.com/"},
+        {"type": "folder", "name": "İş", "children": [{"type": "url", "name": "Rapor", "url": "https://rapor.com/"}, {"type": "url", "name": "kötü", "url": "javascript:alert(1)"}]}]}}}, open(dosya, "w", encoding="utf-8"))
+    tuy(">yer-imi-al " + dosya)
+    bekle("Chrome yer imleri klasörleriyle alınıyor", lambda: yonetim("yer_imleri")[1:] == [["https://ornek.com/", "Örnek", ""], ["https://rapor.com/", "Rapor", "İş"]], 6)
+    bekle("yer imi çubuğu açılıyor", lambda: [ad for ad, _ in yonetim("cubuk")] == ["Uzun", "Örnek", "İş"], 6)
+    resim("17-cubuk")
+    tuy(">yer-imleri")
+    bekle("kendi sayfası: yer-imleri", lambda: etkin()["adres"] == "tuy:yer-imleri", 6)
+    time.sleep(0.7)
+    resim("18-yer-imleri")
+    tuy(">yer-imi-sil https://rapor.com/")
+    tuy(">cubuk")
+    bekle("yer imi siliniyor, çubuk kapanıyor", lambda: len(yonetim("yer_imleri")) == 2 and yonetim("cubuk") is None, 6)
+    kayit = open(os.path.join(ayar, "ayarlar.conf"), encoding="utf-8").read()
+    sonuclar.append(("ayar dosyası korunuyor", "oneri_adresi" in kayit and "yer_imi_cubugu = hayir" in kayit))
+    print(("TAMAM  " if sonuclar[-1][1] else "HATA   ") + sonuclar[-1][0])
+    tuy(">tam-ekran")
+    bekle("tam ekran açılıyor", lambda: yonetim("tam"), 8)
+    time.sleep(1.5)
+    tuy(">tam-ekran")
+    bekle("tam ekran kapanıyor", lambda: not yonetim("tam"), 8)
+    time.sleep(1.5)
+    for son in ("yer-imleri", "gecmis"):  # açtıklarını kapat
+        while any(s["adres"] == "tuy:" + son for s in durum()["sekmeler"]):
+            tuy(f">sekme {[s['adres'] for s in durum()['sekmeler']].index('tuy:' + son) + 1}")
+            tuy(">kapat")
+            time.sleep(0.3)
+
+
 ana = sunucu()
 kok = f"http://localhost:{ana.server_port}"
+# Öneriler gerçek arama motoruna gitmesin
+open(os.path.join(ayar, "ayarlar.conf"), "w", encoding="utf-8").write(f"oneri_adresi = {kok}/oneri?q=%s\n")
 baslangic = time.time()
 surec = subprocess.Popen([PROGRAM, kok + "/"], env=ortam, stdout=gunluk, stderr=gunluk)
 try:
@@ -344,6 +402,25 @@ try:
     print("       ağ:", json.dumps([[s["durum"], s["yontem"], s["adres"][-12:], s["tur"], s["bayt"], s["sure"], s["basliklar"], s["govde"]] for s in durum()["ag"]], ensure_ascii=False))
     time.sleep(1)
     resim("8-ag")
+    if SISTEM == "Linux":  # sağ tık menüsü gerçek fareyle; öteki sistemlerde komutları denenir
+        x, y = durum()["pencere"][:2]
+        fare(f"mousemove {x + 300} {y + 578} click 3 sleep 1 key Escape")  # menü açıkken program yanıt vermez
+        bekle("ağ izleyici: sağ tık menüsü", lambda: [m[0] for m in yonetim("menu")][:2] == ["API istemcisinde aç", "Tekrar gönder"], 5)
+    adet = len(ag("/api"))
+    tuy(f">ag-is tekrar {ag('/api')[0]['n']}")
+    bekle("ağ izleyici: istek tekrar gönderiliyor", lambda: len(ag("/api")) == adet + 1 and ag("/api")[-1]["durum"] == 200)
+    istekler.clear()
+    tuy(f">ag-is tekrar {ag('/gonder')[0]['n']}")
+    # WebKitGTK gövdeyi bildirmez: eksik istek yollanmaz
+    bekle("ağ izleyici: gövdeli istek tekrar gönderiliyor", lambda: "/gonder" not in istekler if SISTEM == "Linux" else "/gonder" in istekler and len(ag("/gonder")) == 2)
+    tuy(f">ag-is api {ag('/gonder')[0]['n']}")
+    bekle("ağ izleyici: istek API istemcisinde açılıyor", lambda: etkin()["adres"] == "tuy:api")
+    time.sleep(1)
+    istekler.clear()
+    if enter():
+        bekle("ağ izleyici: aktarılan istek gönderiliyor", lambda: durum()["yanit"].startswith("200 OK") and "/gonder" in istekler, 8)
+    resim("14-api-aktarim")
+    tuy(">kapat")
     if SISTEM != "Linux":
         tuy(kok.replace("localhost", "127.0.0.1") + "/reklam")
         bekle("ağ izleyici: engellenen istek", lambda: [s["engel"] for s in ag("/x.js")] == [True])
@@ -496,7 +573,8 @@ try:
     os.makedirs(indirilenler, exist_ok=True)
     tuy(kok + "/dosya.bin")
     bekle("dosya iniyor", lambda: os.path.getsize(os.path.join(indirilenler, "deneme.bin")) == 5000)
-    tuy(">kapat")
+    bekle("indirilenler listesinde", lambda: yonetim("indirilenler") == [["deneme.bin", "bitti", 5000]])
+    kendi_sayfalari()
     tuy(kok + "/uzun")
     bekle("uzun sayfa açılıyor", lambda: etkin()["baslik"] == "Uzun")
     if SISTEM != "Linux":
@@ -599,6 +677,19 @@ try:
         tuy(">geri")
         tuy(">geri")
         bekle("geri tuşu önceki sayfaya dönüyor", lambda: etkin()["baslik"] == "Uzun", 8)
+
+        tuy(">yeni")
+        time.sleep(1)
+        yaz("tuy ne")
+        bekle("arama önerileri geliyor", lambda: ["oneri", "tüy nedir"] in [s[:2] for s in yonetim("oneriler")], 8)
+        resim("15-arama-onerisi")
+        tuy(">kapat")
+
+    if SISTEM == "Linux":
+        x, y = durum()["pencere"][:2]
+        once = [s["adres"] for s in durum()["sekmeler"]]
+        fare(f"mousemove {x + 150} {y + 24} mousedown 1 mousemove {x + 220} {y + 25} sleep 0.2 mousemove {x + 700} {y + 25} sleep 0.2 mouseup 1")
+        bekle("sekme sürüklenince yeri değişiyor", lambda: [s["adres"] for s in durum()["sekmeler"]] != once and sorted(s["adres"] for s in durum()["sekmeler"]) == sorted(once), 5)
 
     time.sleep(1)
     dolu = [s["adres"] for s in durum()["sekmeler"] if s["adres"]]

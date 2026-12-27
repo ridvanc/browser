@@ -82,7 +82,8 @@ macOS'te `Ctrl` yerine `⌘` kullanılır; RAM dökümü `⌥⌘M`, geliştirici
 |---|---|
 | **API istemcisi**: istek gönder, yanıtı biçimlenmiş gör, cURL olarak kopyala | `Ctrl+E` |
 | **Kayıtlı istekler ve ortamlar** (Windows ve macOS): isteğe ad verip kaydet, `{{kok}}` gibi değişkenleri *yerel* ve *canlı* için ayrı tanımla | API istemcisinde, `>istek ad`, `>ortam canlı` |
-| **Ağ izleyici** (Windows ve macOS): sitenin yolladığı bütün istekler; süzme, başlıklar, süre çizgisi, başka siteye gidenler, engellenenler. İsteği cURL olarak kopyala ya da API istemcisinde aç | `Ctrl+Shift+E` ya da alttaki **Ağ** |
+| **Ağ izleyici** (Windows ve macOS): sitenin yolladığı bütün istekler; süzme, başlıklar, süre çizgisi, başka siteye gidenler, engellenenler | `Ctrl+Shift+E` ya da alttaki **Ağ** |
+| **Ağdaki isteği API istemcisine atma, tekrar gönderme** (Windows ve macOS): başlıkları, gövdesi ve oturum çerezleriyle | isteğe sağ tıkla |
 | **Konsol** (Windows ve macOS): sayfanın yazdıkları, hatalar, yüklenemeyen dosyalar; altındaki satırda sayfada JavaScript çalıştırma, `await` dahil | `Ctrl+Shift+J`, `>konsol document.title` |
 | **Çerezler, localStorage, sessionStorage** (Windows ve macOS): gör, süz, değiştir, ekle, sil | `Ctrl+Shift+D`, `>cerez ad=değer`, `>yerel ad=değer` |
 | **Sahte yanıt** (Windows ve macOS): seçtiğin `fetch` ya da `XMLHttpRequest` isteğine sunucuya gitmeden kendi yanıtını, durum kodunu ve gecikmeni döndür | Ağ izleyicide **Sahte yanıt ver**, `>sahte /api/urun* {"ad": "x"}` |
@@ -117,7 +118,7 @@ Sonuç panoya da kopyalanır.
 | Onluk, onaltılık, ikilik | `>hex 255` |
 | Ekrandan renk alma (Windows ve macOS) | `>renk` |
 | Rengi hex, rgb, hsl yazma; iki rengin karşıtlığı (WCAG) | `>renk #ee6633`, `>renk #777 #fff` |
-| Not defteri, kendiliğinden kaydedilir | `Ctrl+J` |
+| Not defteri, kendiliğinden kaydedilir | `Ctrl+Shift+Y` |
 
 ### Günlük kullanım
 
@@ -130,6 +131,13 @@ Sonuç panoya da kopyalanır.
 | Sayfanın tamamını PNG olarak kaydetme | `>ekran` |
 | Kısa aramalar | `gh webkit`, `mdn flexbox`, `npm vite`, `so rust lifetime` |
 | Yer imi, sayfada bul, kapatılan sekmeyi geri açma | `Ctrl+D`, `Ctrl+F`, `Ctrl+Shift+T` |
+| **Geçmiş, indirilenler, yer imleri ve ayarlar sayfaları** (Windows ve macOS) | `Ctrl+H`, `Ctrl+J`, `Ctrl+Shift+O`, `Ctrl+,` |
+| **Yer imi çubuğu ve klasörler** (Windows ve macOS) | `Ctrl+Shift+B` |
+| **Chrome, Edge ve Brave'den yer imi alma** (Windows ve macOS); başka tarayıcıların HTML dosyası da olur | `>yer-imi-al` |
+| **Adres tamamlama ve arama önerileri** (Windows ve macOS) | adres kutusuna yaz |
+| **Sekmeyi sürükleyerek taşıma, sekmenin sağ tık menüsü** (Windows ve macOS) | fareyle |
+| Tarama verilerini silme (Windows ve macOS) | `Ctrl+Shift+Delete` |
+| Tam ekran (Windows ve macOS) | `F11`, macOS'te `⌃⌘F` |
 | **Adres kutusu yalnızca gerekince** (Windows ve macOS): yeni sekmede, etkin sekmeye tıklayınca ya da kısayolla sekmenin yerinde açılır. Site açıkken sekmede başlık ve alan adı görünür | `Ctrl+L` |
 | **Şifre kaydetme ve önerme** (Windows ve macOS): giriş yapınca kaydetmeyi sorar, sonra giriş alanına tıklayınca altında hesaplarını önerir | `Ctrl+Shift+L`, `>sifre` |
 | **Güçlü şifre önerme** (Windows ve macOS): kayıt ve şifre değiştirme formlarında; seçince yazar ve kaydeder | alana tıkla |
@@ -169,9 +177,13 @@ Nasıl korunur:
 - Şifreler panelinde *Göster* demek için bilgisayarın parolası sorulmaz. Bilgisayarını açık bırakırsan başında oturan herkes görebilir.
 - macOS'te paketler imzasız olduğu için her yeni sürümden sonra sistem bir kez anahtar için izin ister: Mac parolanı yazıp *Her Zaman İzin Ver* de.
 
+## Arama önerileri
+
+Windows ve macOS sürümünde adres kutusuna yazdığın kelimeler, öneri için seçili arama motoruna yollanır. Yollanmayanlar: adresler, `>` ile başlayan komutlar, cURL komutları, anahtara ya da e-postaya benzeyen metinler ve gizli pencerede yazdıkların. Kapatmak için **Ayarlar > Yazarken arama önerileri** ya da ayar dosyasında `arama_onerileri = hayir`.
+
 ## Ayarlar ve veriler
 
-`>ayarlar` komutu ayar dosyasını açar; her satırın açıklaması içindedir.
+`>ayarlar` Windows ve macOS'te ayarlar sayfasını, Linux'ta ayar dosyasını açar. Dosyanın kendisi için `>ayar-dosyasi`; her satırın açıklaması içindedir.
 
 | | Ayarlar ve engelleme listesi | Yer imleri, geçmiş, oturum, notlar |
 |---|---|---|
@@ -187,6 +199,8 @@ API istemcisi son isteği, içindeki belirteçle birlikte veri klasöründe `son
 - Şifre kaydetme ve doldurma sayfanın içine gömülü (iframe) giriş formlarında ve ayrı açılan küçük giriş pencerelerinde çalışmaz.
 - Uyuyan sekme uyanınca sayfa yeniden yüklenir; kaydedilmemiş uygulama durumu kaybolabilir. O sekmede `>uyanik` komutunu kullan.
 - Windows ve macOS'te uyanan sekmenin geri/ileri geçmişi silinmiş olur ve `>resim` komutu yoktur.
+- Ağ izleyici açılmadan önce giden veri istekleri ve gövdesinin tamamı bilinmeyenler (dosya yükleme, 64 KB'tan büyük) tekrar gönderilemez. API istemcisinde açılan istekte oturum çerezleri de vardır: cURL olarak paylaşmadan önce `Cookie` satırını sil.
+- Süren indirme yalnızca Windows'ta durdurulabilir.
 - Sahte yanıt service worker'ın, `<script>` ve `<img>` etiketlerinin istediklerini kapsamaz.
 - macOS'te konsol, açılmadan önce yazılanları göstermez; sayfayı yenile. Windows bunları da gösterir.
 - Kendiliğinden güncelleme yok. `>guncelle` yeni sürüme bakar; depo gizliyken bakamaz, yayın sayfasını açar.
