@@ -18,6 +18,10 @@ on:
         description: RAM'i Chrome ile karşılaştır (sistem başına yaklaşık 3 dakika ekler)
         type: boolean
         default: false
+      resim:
+        description: Denemenin ekran görüntülerini günlüğe de yaz (dosya deposuna erişilemeyen yerden bakmak için)
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 permissions:
@@ -28,6 +32,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: never
   PYTHONUTF8: 1
+  RESIM_GUNLUK: ${{ inputs.resim }}
 
 jobs:
   windows:
@@ -49,9 +54,10 @@ jobs:
             target
           key: windows-${{ hashFiles('Cargo.lock') }}
       - run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo test --release --locked
       - run: cargo build --release --locked && mkdir -p build && cp target/release/tuy.exe build/
       - name: Uçtan uca deneme
-        run: python test/tani.py build/tuy.exe && exit 1
+        run: python test/uctan_uca.py build/tuy.exe goruntu
       - if: inputs.ram
         run: python test/ram_olc.py build/tuy.exe
       - name: Kurulum dosyası

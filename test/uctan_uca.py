@@ -5,7 +5,7 @@
 Programı gerçek pencereyle açar, yerel bir sunucudaki sayfaları gezdirir ve `--durum` çıktısına bakar.
 Kendi ayarların etkilenmesin diye geçici bir ev klasöründe çalışır.
 """
-import http.server, json, os, platform, subprocess, sys, tempfile, threading, time, ssl, shutil
+import base64, http.server, json, os, platform, subprocess, sys, tempfile, threading, time, ssl, shutil
 
 PROGRAM = os.path.abspath(sys.argv[1])
 RESIMLER = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else None
@@ -184,6 +184,8 @@ def bekle(ad, kosul, sure=15):
         try:
             print("       etkin:", json.dumps(etkin(), ensure_ascii=False), flush=True)
             print("       durum:", json.dumps(durum(), ensure_ascii=False)[:900], flush=True)
+            if surec.poll() is not None:
+                print(f"       program kapanmış, çıkış kodu: {surec.poll() & 0xffffffff:#x}", flush=True)
         except Exception as hata:
             print("       durum alınamadı:", hata, flush=True)
     return son
@@ -203,6 +205,14 @@ def resim(ad):
         subprocess.run(["powershell", "-NoProfile", "-Command", kod])
     else:
         subprocess.run(["import", "-window", "root", yol])
+    if os.environ.get("RESIM_GUNLUK") == "true" and os.path.exists(yol):
+        kucuk = yol[:-3] + "jpg"
+        if SISTEM == "Darwin":
+            subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "55", "-Z", "1500", yol, "--out", kucuk], capture_output=True)
+        else:
+            subprocess.run(["powershell", "-NoProfile", "-Command", f"Add-Type -AssemblyName System.Drawing;[System.Drawing.Image]::FromFile('{yol}').Save('{kucuk}',[System.Drawing.Imaging.ImageFormat]::Jpeg)"])
+        print("RESIM", ad, base64.b64encode(open(kucuk, "rb").read()).decode(), flush=True)
+        os.remove(kucuk)
 
 
 def yaz(metin):
@@ -505,7 +515,9 @@ def kendi_sayfalari():
     tuy(">tam-ekran")
     bekle("tam ekran kapanıyor", lambda: not yonetim("tam"), 8)
     if SISTEM != "Linux":
-        bekle("pencere tam ekrandan eski boyuna dönüyor", lambda: durum()["pencere"][3:] == boy, 5)
+        # GitHub'ın Mac ekranı penceremizden küçük: sistem dönüşte ekrana sığdırıyor
+        bekle(f"pencere tam ekrandan eski boyuna dönüyor {boy}", lambda: durum()["pencere"][3:] == boy or (SISTEM == "Darwin" and durum()["buyuk"]), 5)
+        print("       tam ekrandan önce ve sonra:", boy, durum()["pencere"])
     time.sleep(1.5)
     for son in ("yer-imleri", "gecmis"):  # açtıklarını kapat
         while any(s["adres"] == "tuy:" + son for s in durum()["sekmeler"]):

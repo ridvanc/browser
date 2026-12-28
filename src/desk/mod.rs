@@ -432,7 +432,7 @@ pub fn run(arguments: &[String], private: bool) {
     let window = {
         use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
         // Başlık çubuğu yoktur: sekmeler pencerenin tepesinde durur, düğmeleri arayüz çizer
-        window.with_window_icon(tao::window::Icon::from_resource(1, None).ok()).with_decorations(std::env::var("TUY_KAPAT").is_ok_and(|v| v.contains("cerceve"))).with_undecorated_shadow(true)
+        window.with_window_icon(tao::window::Icon::from_resource(1, None).ok()).with_decorations(false).with_undecorated_shadow(true)
     };
     let window = match window.build(&events) {
         Ok(window) => window,

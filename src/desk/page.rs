@@ -578,8 +578,6 @@ pub mod win {
     pub fn round(view: &WebView, (width, height, radius): (i32, i32, i32)) {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
-        if std::env::var("TUY_KAPAT").is_ok_and(|v| v.contains("kose")) { return; }
-        eprintln!("kose {width} {height} {radius}");
         let mut window = HWND::default();
         unsafe {
             if view.controller().ParentWindow(&mut window).is_err() || window.is_invalid() {
@@ -591,57 +589,63 @@ pub mod win {
         }
     }
 
+    /// Sürecin içindeki çerçeveler: sayfanın kendisi mi, adresi.
+    unsafe fn frames(info: &ICoreWebView2ProcessExtendedInfo) -> windows::core::Result<Vec<(bool, String)>> {
+        let mut found = Vec::new();
+        unsafe {
+            // Gezgin listeyi hayatta tutmaz: `list` döngü bitmeden bırakılırsa WebView2 çöküyor
+            let list = info.AssociatedFrameInfos()?;
+            let each = list.GetIterator()?;
+            let mut more = windows::core::BOOL::default();
+            each.HasCurrent(&mut more)?;
+            while more.as_bool() {
+                let frame = each.GetCurrent()?;
+                let mut source = PWSTR::null();
+                frame.Source(&mut source)?;
+                let inside = frame.cast::<ICoreWebView2FrameInfo2>().is_ok_and(|frame| frame.ParentFrameInfo().is_ok());
+                found.push((!inside, take_pwstr(source)));
+                each.MoveNext(&mut more)?;
+            }
+            drop(each);
+            drop(list);
+        }
+        Ok(found)
+    }
+
     /// Hangi süreçte hangi sayfanın olduğunu sorar; yanıt `Event::Processes` olarak gelir. Eski WebView2 bilmez, o zaman gelmez.
     pub fn ask_processes(view: &WebView, proxy: &EventLoopProxy<Event>) {
         use system::{Known, Owner};
-        if std::env::var("TUY_KAPAT").is_ok_and(|v| v.contains("surec")) { return; }
-        let kapat = std::env::var("TUY_KAPAT").unwrap_or_default();
-        static ILK: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        if kapat.contains("gec") && ILK.get_or_init(std::time::Instant::now).elapsed().as_secs() < 5 { return; }
-        let cercevesiz = kapat.contains("sade");
-        eprintln!("surec");
         let Ok(environment) = view.environment().cast::<ICoreWebView2Environment13>() else { return };
-        eprintln!("env13"); let post = proxy.clone();
-        let read = move |list: ICoreWebView2ProcessExtendedInfoCollection| -> windows::core::Result<Vec<Known>> {
+        let post = proxy.clone();
+        let read = |list: ICoreWebView2ProcessExtendedInfoCollection| -> windows::core::Result<Vec<Known>> {
             let (mut all, mut count) = (Vec::new(), 0u32);
             unsafe {
-                eprintln!("liste"); list.Count(&mut count)?; eprintln!("adet {count}");
+                list.Count(&mut count)?;
                 for i in 0..count {
-                    let info = list.GetValueAtIndex(i)?; eprintln!("oge {i}");
+                    let info = list.GetValueAtIndex(i)?;
                     let process = info.ProcessInfo()?;
                     let (mut pid, mut kind) = (0i32, COREWEBVIEW2_PROCESS_KIND::default());
                     process.ProcessId(&mut pid)?;
-                    process.Kind(&mut kind)?; eprintln!("pid {pid} tur {}", kind.0);
+                    process.Kind(&mut kind)?;
                     let owner = match kind {
                         COREWEBVIEW2_PROCESS_KIND_RENDERER => None,
                         COREWEBVIEW2_PROCESS_KIND_GPU => Some(Owner::Drawing),
                         COREWEBVIEW2_PROCESS_KIND_UTILITY => Some(Owner::Network),
                         _ => Some(Owner::Engine),
                     };
-                    let mut frames = Vec::new(); if cercevesiz { all.push(Known { pid: pid as u32, owner, frames }); continue; }
-                    let cerceveler = info.AssociatedFrameInfos(); eprintln!("cerceveler {:?}", cerceveler.as_ref().err()); let each = cerceveler?.GetIterator()?; eprintln!("gezgin");
-                    let mut more = windows::core::BOOL::default();
-                    each.HasCurrent(&mut more)?;
-                    while more.as_bool() {
-                        let frame = each.GetCurrent()?; eprintln!("cerceve");
-                        let mut source = PWSTR::null();
-                        frame.Source(&mut source)?; eprintln!("kaynak {}", source.is_null());
-                        let inside = frame.cast::<ICoreWebView2FrameInfo2>().is_ok_and(|frame| frame.ParentFrameInfo().is_ok());
-                        eprintln!("ic {inside}"); frames.push((!inside, take_pwstr(source)));
-                        each.MoveNext(&mut more)?;
-                    }
+                    let frames = if owner.is_none() { frames(&info).unwrap_or_default() } else { Vec::new() };
                     all.push(Known { pid: pid as u32, owner, frames });
                 }
             }
             Ok(all)
         };
-        let handler = GetProcessExtendedInfosCompletedHandler::create(Box::new(move |result, list| { eprintln!("yanit {result:?} {}", list.is_some());
+        let handler = GetProcessExtendedInfosCompletedHandler::create(Box::new(move |result, list| {
             if let (Ok(()), Some(Ok(all))) = (result, list.map(read)) {
                 let _ = post.send_event(Event::Processes(all));
             }
             Ok(())
         }));
-        let sonuc = unsafe { environment.GetProcessExtendedInfos(&handler) }; eprintln!("cagrildi {sonuc:?}");
+        let _ = unsafe { environment.GetProcessExtendedInfos(&handler) };
     }
 
     pub fn is_playing(view: &WebView) -> bool {
