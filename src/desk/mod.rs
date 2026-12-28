@@ -842,7 +842,13 @@ impl Desk {
             match busy {
                 true => left += 1,
                 false if id == active && !wipe => self.rebuild(id),
-                false => self.sleep(id),
+                false => {
+                    // Etkin sekmede indirme sürüyor olabilir: görünümü bitene kadar saklanır
+                    if let Some(page) = self.tab(id).and_then(|t| t.page.take()) {
+                        self.let_go(id, page);
+                    }
+                    self.sleep(id);
+                }
             }
         }
         if wipe {
