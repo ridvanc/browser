@@ -44,7 +44,7 @@ pub fn shares(found: Vec<(Owner, u64)>, site: impl Fn(u64) -> String) -> Vec<Sha
             Owner::Frame(host) => (format!("{host} (çerçeve)"), "diger", 0),
             Owner::Engine => ("Motor".to_string(), "motor", 0),
             Owner::Drawing => ("Çizim".to_string(), "diger", 0),
-            Owner::Network => ("Ağ".to_string(), "diger", 0),
+            Owner::Network => ("Ağ ve depo".to_string(), "diger", 0),
             Owner::Pages => ("Sayfalar".to_string(), "diger", 0),
         };
         match all.iter_mut().find(|share| share.name == name && share.tab == tab) {
@@ -105,6 +105,18 @@ pub fn pick_color(done: impl Fn(Result<[u8; 3], String>) + 'static) {
         });
     });
     unsafe { NSColorSampler::new().showSamplerWithSelectionHandler(&chosen) };
+}
+
+/// Fare düğmesi şu anda basılı mı. Düğmeleri yer değiştirmiş farede sol tık sağdaki düğmedir.
+#[cfg(windows)]
+pub fn button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    [VK_LBUTTON, VK_RBUTTON].iter().any(|key| unsafe { GetAsyncKeyState(key.0 as i32) } < 0)
+}
+
+#[cfg(not(windows))]
+pub fn button_down() -> bool {
+    true
 }
 
 /// Bir sonraki tıklamanın altındaki renk. Tıklama hiçbir pencereye geçmez; Esc, sağ tık ve 30 saniye vazgeçirir.

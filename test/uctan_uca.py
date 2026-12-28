@@ -412,16 +412,20 @@ def cercevesiz_pencere():
     bekle("pencere eski boyuna dönüyor", lambda: not durum()["buyuk"], 6)
     time.sleep(0.5)
     once = durum()["pencere"]
-    bos = yer(-220, 23)
+    bos = yer(-150, 23)  # pencere düğmelerinin solundaki boşluk
     cek(*bos, bos[0] - 60, bos[1] + 40)
     bekle("pencere boş yerinden tutulup taşınıyor", lambda: abs(durum()["pencere"][0] - once[0] + 60) <= 6 and abs(durum()["pencere"][1] - once[1] - 40) <= 6, 5)
     once = durum()["pencere"]
+    bos = yer(-150, 23)
+    tikla(*bos)
+    for i in range(1, 6):
+        ctypes.windll.user32.SetCursorPos(bos[0] - 20 * i, bos[1] + 20 * i)
+        time.sleep(0.1)
+    bekle("tek tık pencereyi fareye yapıştırmıyor", lambda: durum()["pencere"] == once, 1)
     ust = yer(300, 1)
     cek(*ust, ust[0], ust[1] + 50)
     bekle("üst kenardan boyutlandırılıyor", lambda: abs(durum()["pencere"][4] * once[2] - once[4] * once[2] + 50) <= 8, 5)
     resim("22-pencere")
-    ust = yer(300, 1)
-    cek(*ust, ust[0], ust[1] - 50)
 
 
 def kimlik_dene():

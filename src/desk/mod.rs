@@ -1714,6 +1714,8 @@ impl Desk {
             }
             "oran" => self.set_ratio(number(1)),
             "yanina" => self.open_beside(number(1) as u64),
+            // Mesaj gelene kadar düğme bırakıldıysa sürüklenecek bir şey kalmamıştır
+            "surukle" | "kenar" if !system::button_down() => {}
             "surukle" => {
                 let _ = self.window.drag_window();
             }

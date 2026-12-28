@@ -1284,9 +1284,11 @@ function bellekCiz() {
   const son = durum.surecler;
   $("bellek-sayi").textContent = durum.ram;
   $("bellek-serit").replaceChildren(...serit(son));
-  // Az yer var: en çok harcayan dördü, gerisi panelde
+  // Az yer var: önce siteler (uyutulabilenler onlar), kalan yere ötekiler. Hepsi panelde
+  const siteler = son.filter((s) => s[2] === "site").slice(0, 3);
+  const adlar = [...siteler, ...son.filter((s) => s[2] !== "site")].slice(0, 4);
   $("bellek-adlar").replaceChildren(
-    ...son.slice(0, 4).map((s) => {
+    ...adlar.map((s) => {
       const el = kur("button", "", renkli(kur("i"), parcaRengi(s)), kur("span", "", s[0]), kur("b", "", String(s[1])));
       el.disabled = !s[3];
       el.title = s[3] ? "Sekmeye geç" : s[0];
