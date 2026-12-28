@@ -578,6 +578,8 @@ pub mod win {
     pub fn round(view: &WebView, (width, height, radius): (i32, i32, i32)) {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+        if std::env::var("TUY_KAPAT").is_ok_and(|v| v.contains("kose")) { return; }
+        eprintln!("kose {width} {height} {radius}");
         let mut window = HWND::default();
         unsafe {
             if view.controller().ParentWindow(&mut window).is_err() || window.is_invalid() {
@@ -592,6 +594,8 @@ pub mod win {
     /// Hangi süreçte hangi sayfanın olduğunu sorar; yanıt `Event::Processes` olarak gelir. Eski WebView2 bilmez, o zaman gelmez.
     pub fn ask_processes(view: &WebView, proxy: &EventLoopProxy<Event>) {
         use system::{Known, Owner};
+        if std::env::var("TUY_KAPAT").is_ok_and(|v| v.contains("surec")) { return; }
+        eprintln!("surec");
         let Ok(environment) = view.environment().cast::<ICoreWebView2Environment13>() else { return };
         let post = proxy.clone();
         let read = |list: ICoreWebView2ProcessExtendedInfoCollection| -> windows::core::Result<Vec<Known>> {
