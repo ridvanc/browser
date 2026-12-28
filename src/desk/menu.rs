@@ -27,6 +27,7 @@ const VIEW: &[(&str, &str, &str)] = &[
     ("Tam Ekran", "tam-ekran", "Cmd+Ctrl+F"),
     ("Yer İmi Çubuğu", "cubuk", "Cmd+Shift+B"),
     ("Sekmeleri Yana Al", "yan", "Cmd+B"),
+    ("Ekranı Böl", "bol", "Cmd+Shift+S"),
     ("Genişlikler Yan Yana", "yan-yana", ""),
     ("Sayfa Genişliği", "genislik-dongu", "Cmd+Shift+M"),
 ];

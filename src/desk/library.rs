@@ -26,7 +26,7 @@ const BAR: usize = 60;
 /// Arayüzden değiştirilebilen ayarlar
 const SETTINGS: &[&str] = &[
     "uyanik_sekme_siniri", "bosta_uyut_dakika", "ram_siniri_mb", "arka_planda_yukle", "gpu", "engelleyici", "oturumu_geri_yukle", "koyu_tema",
-    "yan_sekmeler", "yer_imi_cubugu", "arama_onerileri", "ara",
+    "yan_sekmeler", "yer_imi_cubugu", "arama_onerileri", "ara", "arayuz_rengi",
 ];
 
 /// Açılınca çalışan dosyalar buradan başlatılmaz, klasörü gösterilir.
@@ -188,6 +188,7 @@ impl Desk {
                 let Some(from) = self.tabs.iter().position(|t| t.id == number(1)) else { return true };
                 let tab = self.tabs.remove(from);
                 self.tabs.insert((number(2) as usize).min(self.tabs.len()), tab);
+                self.keep_together(number(1));
             }
             _ => return false,
         }
@@ -213,9 +214,14 @@ impl Desk {
         if site {
             rows.push(item("Yenile", &run("yenile")));
         }
+        rows.push(match self.partner() {
+            Some(other) if other == id || self.active == id => item("Bölmeyi kaldır", "bol"),
+            _ if self.active == id => item("Ekranı böl", "bol"),
+            _ => item("Yanımda aç (ekranı böl)", &run("yanina")),
+        });
         rows.push(item("Sekmeyi çoğalt", &run("cogalt")));
         if site {
-            rows.push(item_if(awake && id != self.active, "Uyut (belleği boşalt)", &run("uyut")));
+            rows.push(item_if(awake && !self.is_visible(id), "Uyut (belleği boşalt)", &run("uyut")));
             rows.push(item(if tab.keep_awake { "Uyutulabilsin" } else { "Hiç uyutma" }, &run("uyanik")));
         }
         rows.extend([
@@ -247,7 +253,8 @@ impl Desk {
                 }
                 self.select(copy);
             }
-            "uyut" if id != self.active => {
+            "yanina" => self.open_beside(id),
+            "uyut" if !self.is_visible(id) => {
                 self.sleep(id);
                 self.soon(1200);
             }
@@ -578,7 +585,7 @@ impl Desk {
         self.tell_ui(
             "ayarlar",
             &json!({
-                "ara": search, "motorlar": engines, "arama_onerileri": s.hints, "oturumu_geri_yukle": s.restore_session, "koyu_tema": s.dark,
+                "ara": search, "motorlar": engines, "arama_onerileri": s.hints, "oturumu_geri_yukle": s.restore_session, "koyu_tema": s.dark, "arayuz_rengi": s.color,
                 "yer_imi_cubugu": s.bookmark_bar, "yan_sekmeler": s.side_tabs, "engelleyici": s.blocker, "gpu": s.gpu, "arka_planda_yukle": s.load_in_background,
                 "uyanik_sekme_siniri": s.limits.max_awake, "bosta_uyut_dakika": s.limits.idle_secs / 60, "ram_siniri_mb": s.limits.ram_mb,
                 "surum": env!("CARGO_PKG_VERSION"), "motor": wry::webview_version().unwrap_or_default(),
@@ -617,11 +624,10 @@ impl Desk {
             self.host.dark = dark;
             self.suggest = None;
             self.window.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
-            let _ = self.ui.set_background_color(if dark { (0x17, 0x19, 0x1e, 255) } else { (0xf3, 0xf4, 0xf6, 255) });
+            let _ = self.ui.set_background_color(if dark { (0x18, 0x1b, 0x21, 255) } else { (0xe8, 0xea, 0xef, 255) });
             #[cfg(windows)]
             {
                 use wry::WebViewExtWindows;
-                system::color_title_bar(&self.window, if dark { [0x1f, 0x22, 0x29] } else { [0xff, 0xff, 0xff] });
                 let theme = if dark { wry::Theme::Dark } else { wry::Theme::Light };
                 for view in self.tabs.iter().filter_map(|t| t.page.as_ref()).map(|page| &page.view).chain([&self.ui]) {
                     let _ = view.set_theme(theme);
@@ -702,6 +708,14 @@ impl Desk {
                 let _ = proxy.send_event(Event::Hints(turn, hints));
             }
         });
+    }
+
+    /// Sekme değişti: yazılan öncekine aitti, yolda olan öneriler de artık gösterilmez
+    pub fn forget_typed(&mut self) {
+        self.typing.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.typed.clear();
+        self.hints.clear();
+        self.rows.clear();
     }
 
     pub fn hints_came(&mut self, turn: u64, hints: Vec<String>) {

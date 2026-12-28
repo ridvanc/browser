@@ -212,6 +212,7 @@ impl Desk {
         self.suggest.as_ref().filter(|s| s.shown.is_some() && s.ready).map_or(Value::Null, |s| json!(s.place))
     }
 
+    #[cfg(not(windows))]
     pub fn suggestion_view(&self) -> Option<&WebView> {
         self.suggest.as_ref().map(|s| &s.view)
     }

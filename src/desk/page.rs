@@ -24,6 +24,8 @@ const MAC_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWe
 pub struct Page {
     pub view: WebView,
     pub shown: bool,
+    /// En son yuvarlatılan köşeler: en, boy, yarıçap (piksel)
+    corner: (i32, i32, i32),
     #[allow(dead_code)]
     blocker: Rc<Cell<bool>>,
     tap: Tap,
@@ -176,6 +178,7 @@ impl Host {
         let page = Page {
             view,
             shown: true,
+            corner: (0, 0, 0),
             blocker,
             tap,
             #[cfg(target_os = "macos")]
@@ -215,6 +218,20 @@ impl Page {
             // Görünmeyen sayfa önbelleklerini bırakır, betikleri çalışmayı sürdürür
             let _ = self.view.set_memory_usage_level(if on { MemoryUsageLevel::Normal } else { MemoryUsageLevel::Low });
         }
+    }
+
+    /// Köşeleri arayüzün kartları gibi yuvarlatır. Görünüm arayüzün üstünde ayrı bir penceredir, stil sayfası ona yetişmez.
+    #[allow(unused_variables)]
+    pub fn round(&mut self, bounds: Rect, radius: f64, factor: f64) {
+        let size = bounds.size.to_physical::<i32>(factor);
+        let new = (size.width, size.height, (radius * factor).round() as i32);
+        if std::mem::replace(&mut self.corner, new) == new {
+            return;
+        }
+        #[cfg(windows)]
+        win::round(&self.view, new);
+        #[cfg(target_os = "macos")]
+        mac::round(&self.view, radius);
     }
 
     /// Yüklemeyi yarıda keser.
@@ -366,6 +383,7 @@ pub mod win {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
         AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContainsFullScreenElementChangedEventHandler, DownloadStartingEventHandler,
+        GetProcessExtendedInfosCompletedHandler,
         NavigationCompletedEventHandler, ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
@@ -552,6 +570,68 @@ pub mod win {
         unsafe { core.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(&handler, &mut token) }
     }
 
+    /// Görünümün penceresi yuvarlak köşeli bölgeyle kırpılır.
+    pub fn round(view: &WebView, (width, height, radius): (i32, i32, i32)) {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+        let mut window = HWND::default();
+        unsafe {
+            if view.controller().ParentWindow(&mut window).is_err() || window.is_invalid() {
+                return;
+            }
+            // Bölgeyi bundan sonra Windows'un kendisi bırakır
+            let region = (radius > 0).then(|| CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2));
+            SetWindowRgn(window, region, true);
+        }
+    }
+
+    /// Hangi süreçte hangi sayfanın olduğunu sorar; yanıt `Event::Processes` olarak gelir. Eski WebView2 bilmez, o zaman gelmez.
+    pub fn ask_processes(view: &WebView, proxy: &EventLoopProxy<Event>) {
+        use system::{Known, Owner};
+        let Ok(environment) = view.environment().cast::<ICoreWebView2Environment13>() else { return };
+        let post = proxy.clone();
+        let read = |list: ICoreWebView2ProcessExtendedInfoCollection| -> windows::core::Result<Vec<Known>> {
+            let (mut all, mut count) = (Vec::new(), 0u32);
+            unsafe {
+                list.Count(&mut count)?;
+                for i in 0..count {
+                    let info = list.GetValueAtIndex(i)?;
+                    let process = info.ProcessInfo()?;
+                    let (mut pid, mut kind) = (0i32, COREWEBVIEW2_PROCESS_KIND::default());
+                    process.ProcessId(&mut pid)?;
+                    process.Kind(&mut kind)?;
+                    let owner = match kind {
+                        COREWEBVIEW2_PROCESS_KIND_RENDERER => None,
+                        COREWEBVIEW2_PROCESS_KIND_GPU => Some(Owner::Drawing),
+                        COREWEBVIEW2_PROCESS_KIND_UTILITY => Some(Owner::Network),
+                        _ => Some(Owner::Engine),
+                    };
+                    let mut frames = Vec::new();
+                    let each = info.AssociatedFrameInfos()?.GetIterator()?;
+                    let mut more = windows::core::BOOL::default();
+                    each.HasCurrent(&mut more)?;
+                    while more.as_bool() {
+                        let frame = each.GetCurrent()?;
+                        let mut source = PWSTR::null();
+                        frame.Source(&mut source)?;
+                        let inside = frame.cast::<ICoreWebView2FrameInfo2>().is_ok_and(|frame| frame.ParentFrameInfo().is_ok());
+                        frames.push((!inside, take_pwstr(source)));
+                        each.MoveNext(&mut more)?;
+                    }
+                    all.push(Known { pid: pid as u32, owner, frames });
+                }
+            }
+            Ok(all)
+        };
+        let handler = GetProcessExtendedInfosCompletedHandler::create(Box::new(move |result, list| {
+            if let (Ok(()), Some(Ok(all))) = (result, list.map(read)) {
+                let _ = post.send_event(Event::Processes(all));
+            }
+            Ok(())
+        }));
+        let _ = unsafe { environment.GetProcessExtendedInfos(&handler) };
+    }
+
     pub fn is_playing(view: &WebView) -> bool {
         let mut playing = windows::core::BOOL::default();
         let core = view.webview().cast::<ICoreWebView2_8>();
@@ -646,6 +726,18 @@ pub mod mac {
         let view = view.webview();
         // Genel arayüzde karşılığı yok; Safari'nin sekme hoparlörü de buna bakar
         view.respondsToSelector(objc2::sel!(_isPlayingAudio)) && unsafe { msg_send![&view, _isPlayingAudio] }
+    }
+
+    pub fn round(view: &WebView, radius: f64) {
+        let view = view.webview();
+        view.setWantsLayer(true);
+        unsafe {
+            let layer: *mut AnyObject = msg_send![&view, layer];
+            if let Some(layer) = layer.as_ref() {
+                let _: () = msg_send![layer, setCornerRadius: radius];
+                let _: () = msg_send![layer, setMasksToBounds: true];
+            }
+        }
     }
 
     pub fn stop(view: &WebView) {

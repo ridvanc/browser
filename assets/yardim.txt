@@ -20,6 +20,7 @@ Adres çubuğuna > ile başlayarak yaz (Ctrl+K).
   >gece           Sayfayı koyulaştır
   >ekran          Sayfanın tamamını PNG olarak kaydet
   >yan            Sekmeleri yana al (Ctrl+B)
+  >bol            Ekranı böl, iki sekme yan yana dursun (Ctrl+Shift+S)
   >gizli          Gizli pencere (Ctrl+Shift+N)
 
 RAM

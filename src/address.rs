@@ -213,6 +213,18 @@ pub fn cookie_applies(host: &str, domain: &str) -> bool {
     !domain.is_empty() && (host == domain || (!exact && host.strip_suffix(&domain).is_some_and(|rest| rest.ends_with('.'))))
 }
 
+/// Listelerde görünen kısa ad: "github.com", "localhost:3000"
+#[cfg_attr(gtk, allow(dead_code))]
+pub fn site_name(url: &str) -> String {
+    let host = host_of(url);
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    match port_of(url) {
+        _ if host.is_empty() => url.split(['/', '?']).next().unwrap_or("").to_string(),
+        Some(port) if port != 80 && port != 443 => format!("{host}:{port}"),
+        _ => host.to_string(),
+    }
+}
+
 /// URL'nin portu; yazılmamışsa şemanınki.
 pub fn port_of(url: &str) -> Option<u16> {
     let (scheme, rest) = url.split_once("://")?;
@@ -288,6 +300,14 @@ mod tests {
             Input::Command(command) => format!("komut:{command}"),
             Input::Empty => "bos".to_string(),
         }
+    }
+
+    #[test]
+    fn sites_have_short_names() {
+        assert_eq!(site_name("https://www.github.com/pulls"), "github.com");
+        assert_eq!(site_name("http://localhost:3000/a?b"), "localhost:3000");
+        assert_eq!(site_name("https://a.com:443/"), "a.com");
+        assert_eq!(site_name("file:///tmp/a.html"), "file:");
     }
 
     #[test]

@@ -52,7 +52,9 @@ jobs:
       - run: cargo test --release --locked
       - run: cargo build --release --locked && mkdir -p build && cp target/release/tuy.exe build/
       - name: Uçtan uca deneme
-        run: python test/uctan_uca.py build/tuy.exe goruntu
+        run: |
+          powershell -NoProfile -Command "Set-DisplayResolution -Width 1600 -Height 1000 -Force" || true # pencere ekrana sığsın
+          python test/uctan_uca.py build/tuy.exe goruntu
       - if: inputs.ram
         run: python test/ram_olc.py build/tuy.exe
       - name: Kurulum dosyası

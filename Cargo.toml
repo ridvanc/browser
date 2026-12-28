@@ -1,6 +1,6 @@
 [package]
 name = "tuy"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Yazılımcılar için az RAM kullanan tarayıcı"
@@ -39,7 +39,6 @@ muda = { version = "0.22", default-features = false, features = ["gtk3"], option
 webview2-com = "0.39"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
-    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",

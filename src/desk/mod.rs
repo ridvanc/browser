@@ -21,6 +21,7 @@ mod omnibox;
 mod page;
 mod popup;
 mod saved;
+mod split;
 mod system;
 mod tap;
 mod vault;
@@ -43,11 +44,12 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use system::Process;
+use split::{Split, kind};
+use system::Share;
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event as Native, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use tao::window::{Theme, Window, WindowBuilder};
+use tao::window::{ResizeDirection, Theme, Window, WindowBuilder};
 use wry::{Rect, WebContext, WebView};
 
 const HELP: &str = include_str!("../../assets/yardim.txt");
@@ -106,6 +108,8 @@ pub enum Event {
     DownloadTick,
     /// Sayfa tam ekran istedi ya da bıraktı
     Full(u64, bool),
+    #[cfg(windows)]
+    Processes(Vec<system::Known>),
     Answer(Value),
     Servers(Vec<(u16, String)>),
     Arguments(Vec<String>),
@@ -148,6 +152,8 @@ pub struct Tab {
     pub url: String,
     title: String,
     icon: String,
+    /// Sayfanın bildirdiği renk, "rrggbb" ya da boş. Arayüz yalnızca tonunu kullanır
+    tint: String,
     /// `TEXT_PAGE` içeriği
     text: String,
     page: Option<Page>,
@@ -190,6 +196,7 @@ impl Tab {
             url: url.to_string(),
             title: title.to_string(),
             icon: String::new(),
+            tint: String::new(),
             text: String::new(),
             page: None,
             failed: None,
@@ -253,6 +260,7 @@ struct Desk {
     // Bırakılma sırası önemli: görünümler pencereden önce kapanır
     tabs: Vec<Tab>,
     compare: Option<Compare>,
+    split: Option<Split>,
     ui: WebView,
     host: Host,
     window: Window,
@@ -271,9 +279,11 @@ struct Desk {
     watching: Option<Watch>,
     servers: Vec<(u16, String)>,
     /// Sayfanın çevresindeki boşluklar: sol, üst, sağ, alt, geçici kayma
-    insets: [f64; 5],
+    insets: [f64; 6],
+    #[cfg(windows)]
+    processes: Vec<system::Known>,
     side: bool,
-    ram: Vec<(String, u64)>,
+    ram: Vec<Share>,
     ready: bool,
     pushed: String,
     /// Kullanıcıya sorulan dış adres
@@ -410,25 +420,24 @@ pub fn run(arguments: &[String], private: bool) {
         .with_inner_size(LogicalSize::new(1200.0, 800.0))
         .with_min_inner_size(LogicalSize::new(560.0, 360.0))
         .with_theme(Some(if settings.dark { Theme::Dark } else { Theme::Light }))
-        .with_background_color(if settings.dark { (0x17, 0x19, 0x1e, 255) } else { (0xf3, 0xf4, 0xf6, 255) });
+        .with_background_color(if settings.dark { (0x18, 0x1b, 0x21, 255) } else { (0xe8, 0xea, 0xef, 255) });
     #[cfg(target_os = "macos")]
     let window = {
         use tao::platform::macos::WindowBuilderExtMacOS;
         window.with_titlebar_transparent(true).with_title_hidden(true).with_fullsize_content_view(true)
-            // Pencere düğmeleri 44 piksellik araç çubuğunun ortasına gelsin
-            .with_traffic_light_inset(LogicalPosition::new(14.0, 24.0))
+            // Pencere düğmeleri 46 piksellik üst satırın ortasına gelsin
+            .with_traffic_light_inset(LogicalPosition::new(14.0, 25.0))
     };
     #[cfg(windows)]
     let window = {
-        use tao::platform::windows::IconExtWindows;
-        window.with_window_icon(tao::window::Icon::from_resource(1, None).ok())
+        use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+        // Başlık çubuğu yoktur: sekmeler pencerenin tepesinde durur, düğmeleri arayüz çizer
+        window.with_window_icon(tao::window::Icon::from_resource(1, None).ok()).with_decorations(false).with_undecorated_shadow(true)
     };
     let window = match window.build(&events) {
         Ok(window) => window,
         Err(error) => fatal(&format!("Pencere açılamadı: {error}")),
     };
-    #[cfg(windows)]
-    system::color_title_bar(&window, if settings.dark { [0x1f, 0x22, 0x29] } else { [0xff, 0xff, 0xff] });
     #[cfg(target_os = "macos")]
     let _menu = menu::install(&proxy);
     #[cfg(not(target_os = "macos"))]
@@ -542,7 +551,7 @@ impl Desk {
         let builder = host
             .builder()
             .with_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: size.into() })
-            .with_background_color(if settings.dark { (0x17, 0x19, 0x1e, 255) } else { (0xf3, 0xf4, 0xf6, 255) })
+            .with_background_color(if settings.dark { (0x18, 0x1b, 0x21, 255) } else { (0xe8, 0xea, 0xef, 255) })
             .with_custom_protocol("tuy".to_string(), move |_, _| {
                 wry::http::Response::builder()
                     .header("Content-Type", "text/html; charset=utf-8")
@@ -587,6 +596,7 @@ impl Desk {
         Desk {
             tabs: Vec::new(),
             compare: None,
+            split: None,
             ui,
             host,
             window,
@@ -602,7 +612,9 @@ impl Desk {
             waiting: Vec::new(),
             watching: None,
             servers: Vec::new(),
-            insets: [0.0, 44.0, 0.0, 0.0, 0.0],
+            insets: [8.0, 46.0, 8.0, 40.0, 0.0, 12.0],
+            #[cfg(windows)]
+            processes: Vec::new(),
             side,
             ram: Vec::new(),
             ready: false,
@@ -685,6 +697,7 @@ impl Desk {
         let tab = Tab::new(id, url, title);
         let at = self.tabs.iter().position(|t| t.id == opener).map(|i| i + 1).unwrap_or(self.tabs.len());
         self.tabs.insert(at, tab);
+        self.keep_together(0);
         id
     }
 
@@ -695,12 +708,21 @@ impl Desk {
     }
 
     fn select(&mut self, id: u64) {
-        if self.tab(id).is_none() {
-            return;
+        if self.tab(id).is_some() {
+            self.activate(id);
+            self.focus();
         }
-        let previous = self.active;
-        if let Some(tab) = self.tab(previous) {
-            tab.last_used = now();
+    }
+
+    /// Sekmeyi etkin yapar; klavye odağına dokunmaz.
+    fn activate(&mut self, id: u64) {
+        for seen in [Some(self.active), self.partner()].into_iter().flatten() {
+            if let Some(tab) = self.tab(seen) {
+                tab.last_used = now();
+            }
+        }
+        if self.active != id {
+            self.forget_typed();
         }
         self.active = id;
         self.find.clear();
@@ -713,7 +735,6 @@ impl Desk {
         self.wake(id);
         self.follow();
         self.place();
-        self.focus();
         if self.current().is_some_and(|t| t.url.is_empty()) {
             self.look_for_servers();
         }
@@ -738,7 +759,7 @@ impl Desk {
 
     /// Sekmenin görünümünü kurar. Uyuyan sekme kaldığı yerden devam eder.
     fn wake(&mut self, id: u64) {
-        let bounds = self.bounds(0.0);
+        let bounds = self.bounds(id);
         let Some(at) = self.tabs.iter().position(|t| t.id == id) else { return };
         let tab = &self.tabs[at];
         if tab.page.is_some() || tab.failed.is_some() || is_native(&tab.url) {
@@ -870,6 +891,10 @@ impl Desk {
             }
             _ => self.note(&format!("{change}{wiped}. {left} sekme eskisiyle kaldı (yazı, ses ya da indirme var), yenileyince geçer"), 9),
         }
+        if !wipe {
+            // Bölünmüş ekranın öteki yarısı da uyumuştu
+            self.place();
+        }
         self.soon(1200);
     }
 
@@ -902,6 +927,7 @@ impl Desk {
         let Some(at) = self.tabs.iter().position(|t| t.id == id) else { return };
         let mut tab = self.tabs.remove(at);
         self.waiting.retain(|w| w.0 != id);
+        let other = self.leave_split(id);
         if !is_native(&tab.url) && !self.private {
             self.closed.push(Entry::new(&tab.url, &tab.title));
             if self.closed.len() > 20 {
@@ -917,8 +943,11 @@ impl Desk {
                 self.open("");
             }
         } else if self.active == id {
-            let next = self.tabs[at.min(self.tabs.len() - 1)].id;
+            // Bölünmüş ekranda kapanan yarının yerini öteki alır
+            let next = other.unwrap_or(self.tabs[at.min(self.tabs.len() - 1)].id);
             self.select(next);
+        } else if other.is_some() {
+            self.place();
         }
     }
 
@@ -939,14 +968,18 @@ impl Desk {
     /// Sayfaya ayrılan yer: sol, üst, en, boy
     fn area(&self) -> (f64, f64, f64, f64) {
         let size = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
-        let [left, top, right, bottom, shift] = self.insets;
+        let [left, top, right, bottom, shift, _] = self.insets;
         // GTK, taşan görünüm için pencereyi büyütür; ötekilerde taşan kısım görünmez
         let hidden = if cfg!(target_os = "linux") { shift } else { 0.0 };
         (left, top + shift, (size.width - left - right).max(50.0), (size.height - top - bottom - hidden).max(50.0))
     }
 
-    fn bounds(&self, width: f64) -> Rect {
+    /// Sekmenin sayfası pencerenin neresinde durur
+    fn bounds(&self, id: u64) -> Rect {
         let (left, top, across, down) = self.area();
+        let (start, across) = self.half_of(id, across);
+        let left = left + start;
+        let width = self.tabs.iter().find(|t| t.id == id).map_or(0.0, |t| t.width);
         let used = if width > 0.0 { width.min(across) } else { across };
         Rect { position: LogicalPosition::new(left + (across - used) / 2.0, top).into(), size: LogicalSize::new(used, down).into() }
     }
@@ -1017,11 +1050,18 @@ impl Desk {
             return;
         }
         let active = self.active;
-        let mut bounds = self.bounds(self.current().map(|t| t.width).unwrap_or(0.0));
+        let partner = self.partner();
+        if let Some(id) = partner {
+            self.wake(id);
+        }
+        let (corner, factor) = (self.insets[5], self.window.scale_factor());
+        let beside = partner.map(|id| self.bounds(id));
+        let mut bounds = self.bounds(active);
         let mut scale = None;
-        if let Some(compare) = self.compare.as_ref().filter(|c| c.tab == active) {
-            let (shrink, columns) = self.column_bounds();
-            for (page, column) in compare.others.iter().zip(&columns) {
+        let (shrink, columns) = self.column_bounds();
+        if let Some(compare) = self.compare.as_mut().filter(|c| c.tab == active) {
+            for (page, column) in compare.others.iter_mut().zip(&columns) {
+                page.round(*column, corner, factor);
                 let _ = page.view.zoom(shrink);
                 let _ = page.view.set_bounds(*column);
             }
@@ -1035,8 +1075,12 @@ impl Desk {
                     let _ = page.view.zoom(tab.zoom * scale);
                 }
                 let _ = page.view.set_bounds(bounds);
+                page.round(bounds, corner, factor);
+            } else if let Some(bounds) = beside.filter(|_| Some(tab.id) == partner) {
+                let _ = page.view.set_bounds(bounds);
+                page.round(bounds, corner, factor);
             }
-            page.show(tab.id == active);
+            page.show(tab.id == active || Some(tab.id) == partner);
         }
     }
 
@@ -1048,7 +1092,7 @@ impl Desk {
                 let (scale, columns) = self.column_bounds();
                 (scale, columns[columns.len() - 1])
             }
-            None => (1.0, self.bounds(tab.map(|t| t.width).unwrap_or(0.0))),
+            None => (1.0, self.bounds(self.active)),
         };
         let factor = self.window.scale_factor();
         let (at, size) = (bounds.position.to_logical::<f64>(factor), bounds.size.to_logical::<f64>(factor));
@@ -1058,15 +1102,30 @@ impl Desk {
     // --- RAM ---
 
     fn total_mb(&self) -> u64 {
-        self.ram.iter().map(|p| p.1).sum::<u64>() / 1024
+        self.ram.iter().map(|share| share.kb).sum::<u64>() / 1024
     }
 
     fn measure(&mut self) {
-        let mut views = vec![&self.ui];
-        views.extend(self.tabs.iter().filter_map(|t| t.page.as_ref()).map(|p| &p.view));
-        views.extend(self.suggestion_view());
-        let found: Vec<Process> = system::measure(&views);
-        self.ram = found.into_iter().map(|p| (p.name, p.kb)).collect();
+        // Hangi süreçte hangi sitenin olduğu sonradan gelir (Event::Processes), sayılar beklemez
+        #[cfg(windows)]
+        page::win::ask_processes(&self.ui, &self.proxy);
+        self.count_memory();
+    }
+
+    fn count_memory(&mut self) {
+        let awake = || self.tabs.iter().filter_map(|t| t.page.as_ref().map(|page| (t, page)));
+        #[cfg(not(windows))]
+        let views: Vec<(u64, &WebView)> =
+            [(0, &self.ui)].into_iter().chain(awake().map(|(tab, page)| (tab.id, &page.view))).chain(self.suggestion_view().map(|view| (0, view))).collect();
+        #[cfg(not(windows))]
+        let found = system::measure(&views);
+        #[cfg(windows)]
+        let found = {
+            let tabs: Vec<(u64, &str)> = awake().map(|(tab, _)| (tab.id, tab.url.as_str())).collect();
+            system::measure(|pid| system::owner(&self.processes, pid, &tabs))
+        };
+        let site = |id| self.tabs.iter().find(|t: &&Tab| t.id == id).map_or(String::new(), |t| address::site_name(&t.url));
+        self.ram = system::shares(found, site);
     }
 
     fn sleep_by(&mut self, limits: Limits, used_mb: u64) -> usize {
@@ -1076,7 +1135,7 @@ impl Desk {
             .map(|t| TabState {
                 id: t.id,
                 awake: t.page.is_some(),
-                active: t.id == self.active,
+                active: self.is_visible(t.id),
                 busy: self.is_busy(t),
                 last_used: t.last_used,
             })
@@ -1125,7 +1184,7 @@ impl Desk {
         }
         self.measure();
         self.sleep_by(self.settings.limits, self.total_mb());
-        if self.current().is_some_and(|t| t.url.is_empty()) {
+        if self.current().is_some_and(|t| t.url.is_empty()) || self.partner().is_some_and(|id| self.tabs.iter().any(|t| t.id == id && t.url.is_empty())) {
             self.look_for_servers();
         }
         self.save();
@@ -1301,6 +1360,11 @@ impl Desk {
             Event::DownloadDone(url, done) => self.download_done(&url, done),
             Event::DownloadTick => self.download_tick(),
             Event::Full(id, on) => self.page_full(id, on),
+            #[cfg(windows)]
+            Event::Processes(known) => {
+                self.processes = known;
+                self.count_memory();
+            }
             Event::Answer(answer) => {
                 self.answer = answer["durum"].as_str().unwrap_or("").to_string();
                 self.tell_ui("yanit", &answer);
@@ -1451,9 +1515,16 @@ impl Desk {
             }
             return;
         }
+        let (name, value) = text.split_once(':').unwrap_or((text, ""));
+        // Bölünmüş ekranda öteki yarıya basıldı. Yalan söyleyen sayfa en çok kendi yarısını etkin gösterir
+        if name == "odak" {
+            if self.partner() == Some(id) {
+                self.activate(id);
+            }
+            return;
+        }
         let Some(tab) = self.tab(id) else { return };
         let Some(page) = &tab.page else { return };
-        let (name, value) = text.split_once(':').unwrap_or((text, ""));
         match name {
             "kirli" => tab.dirty = true,
             "temiz" => tab.dirty = false,
@@ -1470,6 +1541,7 @@ impl Desk {
                 tab.icon = value.to_string();
                 tab.had_page = true;
             }
+            "renk" if value.is_empty() || (value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit())) => tab.tint = value.to_string(),
             "arka" => self.open_from_page(id, value, true),
             "sahte" => {
                 let said: Value = serde_json::from_str(value).unwrap_or_default();
@@ -1537,7 +1609,7 @@ impl Desk {
                 self.soon(1500);
             }
             "alan" => {
-                for i in 0..5 {
+                for i in 0..6 {
                     self.insets[i] = number(i + 1).clamp(0.0, 10_000.0);
                 }
                 self.place();
@@ -1640,8 +1712,20 @@ impl Desk {
                     system::open_external(&url);
                 }
             }
+            "oran" => self.set_ratio(number(1)),
+            "yanina" => self.open_beside(number(1) as u64),
             "surukle" => {
                 let _ = self.window.drag_window();
+            }
+            "kucult" => self.window.set_minimized(true),
+            "pencere-kapat" => self.leave(),
+            "kenar" => {
+                let edge = match number(1) {
+                    n if n < 0.0 => ResizeDirection::NorthWest,
+                    n if n > 0.0 => ResizeDirection::NorthEast,
+                    _ => ResizeDirection::North,
+                };
+                let _ = self.window.drag_resize_window(edge);
             }
             "buyut" => self.window.set_maximized(!self.window.is_maximized()),
             name => _ = self.library_said(name, parts),
@@ -2315,6 +2399,7 @@ impl Desk {
             }
             "kimlik" => self.identity_command(argument),
             "renk" if argument.is_empty() => self.pick_color(),
+            "bol" => self.toggle_split(),
             "yan-yana" if self.compare.is_some() => self.end_compare(),
             "yan-yana" => self.start_compare(),
             "genislik" => match argument.parse::<u32>() {
@@ -2489,10 +2574,11 @@ impl Desk {
         self.end_compare();
         if cfg!(target_os = "macos") {
             // WKWebView yalnızca görünen yeri çeker: görünüm kısa süre sayfa boyuna uzatılır
-            let mut bounds = self.bounds(self.current().map(|t| t.width).unwrap_or(0.0));
+            let mut bounds = self.bounds(self.active);
             bounds.size = LogicalSize::new(width, height).into();
             self.capturing = true;
-            if let Some(page) = self.tab(id).and_then(|t| t.page.as_ref()) {
+            if let Some(page) = self.tab(id).and_then(|t| t.page.as_mut()) {
+                page.round(bounds, 0.0, 1.0);
                 let _ = page.view.set_bounds(bounds);
             }
             let proxy = self.proxy.clone();
@@ -2547,14 +2633,8 @@ impl Desk {
         }
         self.follow_compare();
         let Some(tab) = self.current() else { return };
-        let kind = match (tab.url.as_str(), &tab.failed) {
-            ("", _) => "bos",
-            (address::API_PAGE, _) => "api",
-            (TEXT_PAGE, _) => "metin",
-            (url, _) if Desk::own_kind(url) => "yonetim",
-            (_, Some(_)) => "hata",
-            _ => "sayfa",
-        };
+        let kind = kind(tab);
+        let split = self.split_state();
         let tabs: Vec<Value> = self
             .tabs
             .iter()
@@ -2565,8 +2645,9 @@ impl Desk {
                     "ad": self.name(t),
                     "adres": if native { "" } else { &t.url },
                     "simge": t.icon,
+                    "renk": t.tint,
                     "yerel": native,
-                    "uyuyor": t.page.is_none() && !native && t.id != self.active,
+                    "uyuyor": t.page.is_none() && !native && !self.is_visible(t.id),
                     "uyanik": t.keep_awake,
                     "yukleniyor": t.loading,
                 })
@@ -2575,7 +2656,7 @@ impl Desk {
         let used = self.total_mb();
         let limit = if self.settings.limits.ram_mb > 0 { self.settings.limits.ram_mb } else { 700 };
         let level = if used * 10 < limit * 6 { "" } else if used <= limit { "orta" } else { "kotu" };
-        let home = kind == "bos";
+        let home = kind == "bos" || split["tur"] == "bos";
         let cards = |entries: &mut dyn Iterator<Item = &Entry>| -> Vec<Value> {
             entries.take(8).map(|e| json!([e.title, short(&e.url), e.url])).collect()
         };
@@ -2596,6 +2677,9 @@ impl Desk {
             "yakinlik": (tab.zoom * 100.0).round(),
             // Her sütun: genişlik, soldan uzaklık, ekrandaki en
             "kiyas": self.compare.as_ref().map(|_| columns(self.area().2).1.iter().zip(SIDE_BY_SIDE).map(|(c, w)| json!([w, c.0, c.1])).collect::<Value>()),
+            "bolme": split,
+            "buyuk": cfg!(windows) && self.window.is_maximized(),
+            "renk": self.settings.color,
             "yan": self.side,
             "koyu": self.settings.dark,
             "cubuk": self.bar_state(),
@@ -2605,7 +2689,7 @@ impl Desk {
             "sifre": tab.logins.as_ref().filter(|users| kind == "sayfa" && !users.is_empty()),
             "ram": used,
             "ram_sinif": level,
-            "surecler": self.ram.iter().map(|(name, kb)| json!([name, kb / 1024])).collect::<Vec<_>>(),
+            "surecler": self.ram.iter().map(|share| json!([share.name, share.kb / 1024, share.kind, share.tab])).collect::<Vec<_>>(),
             "sunucular": if home { json!(self.servers) } else { json!([]) },
             "yer_imleri": if home { cards(&mut self.bookmarks.iter()) } else { Vec::new() },
             "ziyaretler": if home { cards(&mut self.history.iter().rev()) } else { Vec::new() },
@@ -2638,6 +2722,7 @@ impl Desk {
                     "bellekte": t.page.is_some(),
                     "yukleniyor": t.loading,
                     "dolu_form": t.dirty,
+                    "renk": t.tint,
                     "kaydirma": t.scroll,
                     "yas": now().saturating_sub(t.created),
                     "hata": t.failed.as_ref().map(|f| format!("{}: {}", f.0, f.1)),
@@ -2649,7 +2734,7 @@ impl Desk {
             "motor": wry::webview_version().unwrap_or_default(),
             "kimlik": self.identity.state(),
             "ram_mb": self.total_mb(),
-            "surecler": self.ram.iter().map(|(name, kb)| json!([name, kb / 1024])).collect::<Vec<_>>(),
+            "surecler": self.ram.iter().map(|share| json!([share.name, share.kb / 1024, share.kind])).collect::<Vec<_>>(),
             "sekmeler": tabs,
             "cekmece": self.drawer,
             "ag": self.net().map(|log| log.all()),
@@ -2658,8 +2743,10 @@ impl Desk {
             "yanit": self.answer,
             "renk": self.color,
             "sifre": self.login_state(),
-            "pencere": self.window.inner_position().map(|at| json!([at.x, at.y, self.window.scale_factor()])).unwrap_or_default(),
+            "pencere": self.window.inner_position().map(|at| json!([at.x, at.y, self.window.scale_factor(), inner_size(&self.window).0, inner_size(&self.window).1])).unwrap_or_default(),
             "kiyas": self.compare.as_ref().map(|c| c.others.len() + 1),
+            "bolme": self.partner().and_then(|id| self.tabs.iter().position(|t| t.id == id)),
+            "buyuk": self.window.is_maximized(),
             "yonetim": self.library_state(),
             "sahte": self.fakes.iter().map(|rule| rule.json()).collect::<Value>(),
         })

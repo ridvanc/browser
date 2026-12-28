@@ -9,6 +9,7 @@
 </head>
 <body>
 <header id="ust">
+  <i id="ust-kenar"></i>
   <button id="geri" data-simge="geri" title="Geri"></button>
   <button id="ileri" data-simge="ileri" title="İleri"></button>
   <button id="yenile" data-simge="yenile" title="Yenile"></button>
@@ -18,7 +19,6 @@
       <input id="adres" spellcheck="false" autocomplete="off" placeholder="Adres, arama, :3000 ya da &gt;komut">
       <span id="adres-gosterim"></span>
     </div>
-    <button id="kutu-kapat" data-simge="kapat" title="Sekmeyi kapat"></button>
     <i id="ilerleme" hidden></i>
   </div>
   <nav id="sekmeler"></nav>
@@ -27,21 +27,40 @@
   <button id="yildiz" data-simge="yildiz" title="Yer imi"></button>
   <button id="indirme" title="İndirilenler" hidden></button>
   <button id="menu" data-simge="menu" title="Menü"></button>
+  <div id="pencere"><button data-pencere="kucult" title="Küçült"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button><button data-pencere="buyut" title="Ekranı kapla"><svg viewBox="0 0 10 10"><path class="tek" d="M.5.5h9v9h-9z"/><path class="cift" d="M2.5 2.5v-2h7v7h-2M.5 2.5h7v7h-7z"/></svg></button><button data-pencere="kapat" title="Kapat"><svg viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10"/></svg></button></div>
 </header>
 <nav id="imcubugu" hidden></nav>
 <ul id="oneriler" hidden></ul>
 <main>
   <section id="alan">
+    <div class="cerceve" hidden></div>
+    <div class="cerceve" hidden></div>
+    <div id="ayrac" role="separator" aria-label="Sürükleyerek boyutlandır, çift tıklayınca eşitle" hidden></div>
     <div id="kiyas" hidden></div>
     <div id="bos" class="ekran" hidden>
-      <div class="orta-sutun">
-        <div class="marka"><!--SIMGE--><div><h1>Tüy</h1><p class="soluk" id="altyazi"></p></div></div>
-        <button id="ara-kutusu"><span data-simge="ara"></span><span>Ara ya da adres yaz</span></button>
-        <div id="araclar"></div>
-        <div id="tasinma" hidden><span>Chrome, Edge ya da Brave kullanıyorsan:</span><button data-komut="yer-imi-al">Yer imlerini al</button><button data-komut="sifre">Şifrelerini al</button></div>
-        <div id="sunucu-bolumu" hidden><h2>Çalışan sunucular</h2><div id="sunucular" class="kartlar"></div></div>
-        <div id="imler-bolumu" hidden><h2>Yer imleri<button data-komut="yer-imleri">Tümü</button></h2><div id="imler" class="kartlar"></div></div>
-        <div id="ziyaret-bolumu" hidden><h2>Son ziyaretler<button data-komut="gecmis">Tümü</button></h2><div id="ziyaretler" class="liste"></div></div>
+      <div class="ana">
+        <div class="marka"><!--SIMGE--><b>Tüy</b><span id="altyazi"></span></div>
+        <div id="ana-yer"><button id="ara-kutusu"><span data-simge="ara"></span><span>Ara ya da adres yaz</span></button></div>
+        <div id="ipuclari">
+          <button data-yaz=":"><code>:3000</code>yerel sunucu</button>
+          <button data-yaz="&gt;"><code>&gt;</code>komutlar</button>
+          <button data-yaz="curl "><code>curl</code>API isteği</button>
+          <button data-komut="bol" id="ipucu-bol"><span data-simge="bol"></span>ekranı böl</button>
+        </div>
+        <div id="imler"></div>
+        <div id="karolar">
+          <section id="karo-yanina" class="karo genis" hidden><header><h2>Yanında ne açılsın?</h2></header><div id="acik-sekmeler" class="liste"></div></section>
+          <section id="karo-bellek" class="karo">
+            <header><h2>Bellek</h2><button data-komut="ram">Döküm</button></header>
+            <div class="bellek-ust"><p><b id="bellek-sayi"></b> MB</p><svg id="bellek-egri" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true"><path/><path/></svg></div>
+            <div id="bellek-serit" class="serit"></div>
+            <div id="bellek-adlar"></div>
+          </section>
+          <section id="karo-sunucu" class="karo"><header><h2>Çalışan sunucular</h2></header><div id="sunucular"></div></section>
+          <section id="karo-not" class="karo"><header><h2>Not</h2><button data-komut="not">Aç</button></header><textarea id="masa-not" spellcheck="false" placeholder="Aklındakini yaz, kendiliğinden kaydedilir"></textarea></section>
+          <section id="karo-ziyaret" class="karo genis"><header><h2>Son ziyaretler</h2><button data-komut="gecmis">Tümü</button></header><div id="ziyaretler" class="liste"></div></section>
+          <section id="karo-api" class="karo"><header><h2>API istekleri</h2><button data-komut="api">Aç</button></header><div id="masa-istekler"></div></section>
+        </div>
       </div>
     </div>
     <div id="api" class="ekran" hidden>
@@ -209,10 +228,11 @@
     <div id="cubuk-sol"></div>
     <span id="ileti"></span>
     <div id="cubuk-sag">
+      <button id="bol"></button>
       <div id="genislikler" class="secenekler" title="Sayfa genişliği"></div>
       <span id="gecisler"></span>
       <button id="sahte-gosterge" title="Bazı isteklere sahte yanıt dönüyor" hidden></button>
-      <button id="ram" title="RAM dökümü">… MB</button>
+      <button id="ram"><span class="serit"></span><b>… MB</b></button>
     </div>
   </nav>
 </footer>

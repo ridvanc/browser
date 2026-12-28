@@ -297,7 +297,7 @@ def sifreler():
         sart("öneri listesi açılıyor", lambda: durum()["sifre"]["oneri"])
         time.sleep(1)
         resim(resim_adi)
-        (sol, ust, en, _), (px, py, olcek) = durum()["sifre"]["oneri"], durum()["pencere"]
+        (sol, ust, en, _), (px, py, olcek) = durum()["sifre"]["oneri"], durum()["pencere"][:3]
         x, y = sol + en / 2, ust + 26
         if SISTEM == "Darwin":
             tikla(px / olcek + x, py / olcek + y)
@@ -320,6 +320,98 @@ def enter():
 
 def fare(komut):
     subprocess.run(["xdotool", *komut.split()])
+
+
+def cek(x, y, x2, y2):
+    """Windows'ta basılı tutup sürükler."""
+    import ctypes
+    fare = ctypes.windll.user32
+    fare.SetCursorPos(int(x), int(y))
+    time.sleep(0.4)
+    fare.mouse_event(2, 0, 0, 0, 0)
+    for i in range(1, 11):
+        time.sleep(0.06)
+        fare.SetCursorPos(int(x + (x2 - x) * i / 10), int(y + (y2 - y) * i / 10))
+    time.sleep(0.3)
+    fare.mouse_event(4, 0, 0, 0, 0)
+    time.sleep(0.5)
+
+
+def yer(x, y):
+    """Pencerenin içindeki noktanın ekrandaki yeri; eksi değer sağdan ya da alttan sayılır."""
+    sol, ust, olcek, en, boy = durum()["pencere"]
+    return int(sol + (x if x >= 0 else en + x) * olcek), int(ust + (y if y >= 0 else boy + y) * olcek)
+
+
+def bolunmus_ekran():
+    """İki sekme yan yana: ölçüler, etkin yarı, uyutma, kapatma."""
+    adresler = lambda: [s["adres"][len(kok):] for s in durum()["sekmeler"]]
+    tuy(kok + "/uzun")
+    bekle("bölünecek sayfa açılıyor", lambda: etkin()["baslik"] == "Uzun")
+    adet, en = len(durum()["sekmeler"]), durum()["pencere"][3]
+    tuy(">bol")
+    bekle("ekran bölünüyor, yanında yeni sekme", lambda: len(durum()["sekmeler"]) == adet + 1 and etkin()["adres"] == "" and durum()["sekmeler"][durum()["bolme"]]["baslik"] == "Uzun", 6)
+    time.sleep(0.7)
+    resim("19-bol-bos")
+    istekler.clear()
+    tuy(">git " + kok + "/genis")
+    olcu = lambda: [int(y[6:]) for y in istekler if y.startswith("/olcu/")]
+    bekle("sayfa yalnızca kendi yarısını kaplıyor", lambda: olcu() and abs(olcu()[-1] - (en - 24) / 2) <= 3)
+    bekle("iki yarı da bellekte", lambda: etkin()["bellekte"] and durum()["sekmeler"][durum()["bolme"]]["bellekte"], 5)
+    bekle("sayfanın rengi arayüze geliyor", lambda: etkin()["renk"] == "336699", 5)
+    time.sleep(1)
+    resim("20-bol")
+    tikla(*yer(en / 4, 300))
+    bekle("tıklanan yarı etkin oluyor", lambda: etkin()["baslik"] == "Uzun" and durum()["bolme"] is not None, 6)
+    tikla(*yer(en * 3 / 4, 300))
+    bekle("öteki yarıya dönülüyor", lambda: etkin()["baslik"] == "Genis" and durum()["bolme"] is not None, 6)
+    tuy(">uyut")
+    time.sleep(0.7)
+    bekle("görünen yarı uyutulmuyor", lambda: durum()["sekmeler"][durum()["bolme"]]["bellekte"], 1)
+    if SISTEM != "Linux":  # WebKitGTK hangi sürecin kimin olduğunu söylemez
+        bekle("bellek dökümü siteyi adıyla gösteriyor", lambda: any(ad == kok[7:] and tur == "site" and mb > 0 for ad, mb, tur in durum()["surecler"]))
+    print("       bellek:", durum()["surecler"])
+    tuy(">bol")
+    bekle("bölme kalkıyor, sekmeler duruyor", lambda: durum()["bolme"] is None and len(durum()["sekmeler"]) == adet + 1, 5)
+    tuy(">bol")
+    bekle("yeniden bölünüyor", lambda: durum()["bolme"] is not None and etkin()["adres"] == "", 5)
+    tuy(">kapat")
+    bekle("kapanan yarının yerini öteki alıyor", lambda: durum()["bolme"] is None and etkin()["baslik"] == "Genis" and adresler().count("") == 0, 5)
+    if SISTEM == "Windows":
+        cercevesiz_pencere()
+    tuy(">kapat")
+    tuy(">kapat")
+
+
+def cercevesiz_pencere():
+    """Windows'ta başlık çubuğu yok: düğmeler, taşıma, boyutlandırma ve yuvarlak köşeler arayüzün işi. Etkin sayfa /genis (#336699)."""
+    import ctypes
+    def piksel(x, y):
+        x, y = yer(x, y)
+        ekran = ctypes.windll.user32.GetDC(0)
+        renk = ctypes.windll.gdi32.GetPixel(ekran, x, y)
+        ctypes.windll.user32.ReleaseDC(0, ekran)
+        return "%02x%02x%02x" % (renk & 255, renk >> 8 & 255, renk >> 16 & 255)
+    print("       pencere:", durum()["pencere"], "ekran:", ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1))
+    bekle("sayfanın köşesi yuvarlak", lambda: piksel(9, 47) != "336699" and piksel(9, 70) == "336699" and piksel(30, 47) == "336699", 5)
+    tikla(*yer(-69, 16))
+    bekle("ekranı kapla düğmesi", lambda: durum()["buyuk"], 6)
+    time.sleep(1)
+    resim("21-buyuk")
+    tikla(*yer(-69, 16))
+    bekle("pencere eski boyuna dönüyor", lambda: not durum()["buyuk"], 6)
+    time.sleep(0.5)
+    once = durum()["pencere"]
+    bos = yer(-220, 23)
+    cek(*bos, bos[0] - 60, bos[1] + 40)
+    bekle("pencere boş yerinden tutulup taşınıyor", lambda: abs(durum()["pencere"][0] - once[0] + 60) <= 6 and abs(durum()["pencere"][1] - once[1] - 40) <= 6, 5)
+    once = durum()["pencere"]
+    ust = yer(300, 1)
+    cek(*ust, ust[0], ust[1] + 50)
+    bekle("üst kenardan boyutlandırılıyor", lambda: abs(durum()["pencere"][4] * once[2] - once[4] * once[2] + 50) <= 8, 5)
+    resim("22-pencere")
+    ust = yer(300, 1)
+    cek(*ust, ust[0], ust[1] - 50)
 
 
 def kimlik_dene():
@@ -406,11 +498,14 @@ def kendi_sayfalari():
     kayit = open(os.path.join(ayar, "ayarlar.conf"), encoding="utf-8").read()
     sonuclar.append(("ayar dosyası korunuyor", "oneri_adresi" in kayit and "yer_imi_cubugu = hayir" in kayit))
     print(("TAMAM  " if sonuclar[-1][1] else "HATA   ") + sonuclar[-1][0])
+    boy = durum()["pencere"][3:]
     tuy(">tam-ekran")
     bekle("tam ekran açılıyor", lambda: yonetim("tam"), 8)
     time.sleep(1.5)
     tuy(">tam-ekran")
     bekle("tam ekran kapanıyor", lambda: not yonetim("tam"), 8)
+    if SISTEM != "Linux":
+        bekle("pencere tam ekrandan eski boyuna dönüyor", lambda: durum()["pencere"][3:] == boy, 5)
     time.sleep(1.5)
     for son in ("yer-imleri", "gecmis"):  # açtıklarını kapat
         while any(s["adres"] == "tuy:" + son for s in durum()["sekmeler"]):
@@ -651,6 +746,7 @@ try:
     tuy(">kapat")
     bekle("sekmesi kapanan indirme tamamlanıyor", lambda: len(durum()["sekmeler"]) == adet - 1 and yonetim("indirilenler")[0] == ["agir.bin", "bitti", 50000])
     kimlik_dene()
+    bolunmus_ekran()
     kendi_sayfalari()
     tuy(kok + "/uzun")
     bekle("uzun sayfa açılıyor", lambda: etkin()["baslik"] == "Uzun")
@@ -759,8 +855,10 @@ try:
         time.sleep(1)
         yaz("tuy ne")
         bekle("arama önerileri geliyor", lambda: ["oneri", "tüy nedir"] in [s[:2] for s in yonetim("oneriler")], 8)
+        bekle("ilk harf yutulmuyor", lambda: yonetim("oneriler")[0][:2] == ["ara", "tuy ne"], 3)
         resim("15-arama-onerisi")
         tuy(">kapat")
+        bekle("öneri listesi sekmesiyle birlikte kapanıyor", lambda: yonetim("oneriler") == [], 3)
 
     if SISTEM == "Linux":
         x, y = durum()["pencere"][:2]

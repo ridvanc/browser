@@ -21,6 +21,8 @@ pub struct Settings {
     pub dark: bool,
     /// Sekmeler üstte değil solda
     pub side_tabs: bool,
+    /// Arayüzün rengi: "site" ya da bir renk adı (Windows ve macOS)
+    pub color: String,
     /// Yer imleri araç çubuğunun altında
     pub bookmark_bar: bool,
     /// Yazarken arama motorundan öneri istenir (Windows ve macOS)
@@ -41,6 +43,7 @@ pub fn parse_settings(text: &str) -> Settings {
         restore_session: true,
         dark: true,
         side_tabs: false,
+        color: "site".to_string(),
         bookmark_bar: false,
         hints: true,
         hint_template: String::new(),
@@ -76,6 +79,7 @@ pub fn parse_settings(text: &str) -> Settings {
             ("oturumu_geri_yukle", _) => s.restore_session = yes,
             ("koyu_tema", _) => s.dark = yes,
             ("yan_sekmeler", _) => s.side_tabs = yes,
+            ("arayuz_rengi", _) => s.color = value.to_string(),
             ("yer_imi_cubugu", _) => s.bookmark_bar = yes,
             ("arama_onerileri", _) => s.hints = yes,
             ("oneri_adresi", _) => s.hint_template = value.to_string(),

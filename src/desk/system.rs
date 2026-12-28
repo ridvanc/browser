@@ -6,9 +6,88 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::time::Duration;
 
-pub struct Process {
+/// Bir sürecin belleği kimin
+#[derive(Debug, Clone, PartialEq)]
+#[allow(dead_code)] // her sistem hepsini ayırt edemez
+pub enum Owner {
+    /// Programın kendisi ve arayüzü
+    Ours,
+    /// Bu sekmenin sayfası
+    Tab(u64),
+    /// Sayfanın içine başka siteden gömülen çerçeve
+    Frame(String),
+    Engine,
+    Drawing,
+    Network,
+    /// Hangisi olduğu öğrenilemeyen sayfalar
+    Pages,
+}
+
+/// Bellek dökümünde bir satır
+#[derive(Debug, PartialEq)]
+pub struct Share {
     pub name: String,
     pub kb: u64,
+    /// site, tuy, motor, diger
+    pub kind: &'static str,
+    /// Sitenin sekmesi, yoksa 0
+    pub tab: u64,
+}
+
+/// Süreçleri sahibine göre toplar, çoktan aza sıralar. `site`: sekmenin alan adı
+pub fn shares(found: Vec<(Owner, u64)>, site: impl Fn(u64) -> String) -> Vec<Share> {
+    let mut all: Vec<Share> = Vec::new();
+    for (owner, kb) in found {
+        let (name, kind, tab) = match owner {
+            Owner::Ours => ("Tüy".to_string(), "tuy", 0),
+            Owner::Tab(id) => (site(id), "site", id),
+            Owner::Frame(host) => (format!("{host} (çerçeve)"), "diger", 0),
+            Owner::Engine => ("Motor".to_string(), "motor", 0),
+            Owner::Drawing => ("Çizim".to_string(), "diger", 0),
+            Owner::Network => ("Ağ".to_string(), "diger", 0),
+            Owner::Pages => ("Sayfalar".to_string(), "diger", 0),
+        };
+        match all.iter_mut().find(|share| share.name == name && share.tab == tab) {
+            Some(share) => share.kb += kb,
+            None => all.push(Share { name, kb, kind, tab }),
+        }
+    }
+    all.sort_by_key(|share| std::cmp::Reverse(share.kb));
+    all
+}
+
+/// WebView2'nin bildirdiği süreç: türü ve içindeki çerçeveler (sayfanın kendisi mi, adresi)
+#[cfg(any(windows, test))]
+pub struct Known {
+    pub pid: u32,
+    /// Sayfa süreci değilse sahibi bellidir
+    pub owner: Option<Owner>,
+    pub frames: Vec<(bool, String)>,
+}
+
+/// `tabs`: uyanık sekmeler ve adresleri
+#[cfg(any(windows, test))]
+pub fn owner(known: &[Known], pid: u32, tabs: &[(u64, &str)]) -> Owner {
+    use crate::address::host_of;
+    if pid == std::process::id() {
+        return Owner::Ours;
+    }
+    let Some(process) = known.iter().find(|process| process.pid == pid) else { return Owner::Engine };
+    if let Some(owner) = &process.owner {
+        return owner.clone();
+    }
+    let main = || process.frames.iter().filter(|(main, _)| *main).map(|(_, url)| url.as_str());
+    if main().any(|url| url.starts_with("tuy:") || url.starts_with("http://tuy.")) {
+        return Owner::Ours;
+    }
+    let whole = |url: &str| url.split('#').next().unwrap_or("").to_string();
+    let same = main().find_map(|url| tabs.iter().find(|(_, open)| whole(open) == whole(url)));
+    let near = || main().find_map(|url| tabs.iter().find(|(_, open)| host_of(open) == host_of(url)));
+    match (same.or_else(near), process.frames.iter().find(|(_, url)| !host_of(url).is_empty())) {
+        (Some((id, _)), _) => Owner::Tab(*id),
+        (None, Some((_, url))) => Owner::Frame(host_of(url).to_string()),
+        (None, None) => Owner::Engine,
+    }
 }
 
 pub use platform::{measure, open_external, reveal};
@@ -26,18 +105,6 @@ pub fn pick_color(done: impl Fn(Result<[u8; 3], String>) + 'static) {
         });
     });
     unsafe { NSColorSampler::new().showSamplerWithSelectionHandler(&chosen) };
-}
-
-/// Pencere başlığı üst çubukla aynı renk olur, ayrı bir şerit gibi durmaz. Windows 10 bunu bilmez, kendi rengi kalır.
-#[cfg(windows)]
-pub fn color_title_bar(window: &tao::window::Window, [red, green, blue]: [u8; 3]) {
-    use tao::platform::windows::WindowExtWindows;
-    use windows::Win32::Foundation::{COLORREF, HWND};
-    use windows::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DwmSetWindowAttribute};
-    let color = COLORREF(u32::from_le_bytes([red, green, blue, 0]));
-    unsafe {
-        let _ = DwmSetWindowAttribute(HWND(window.hwnd() as _), DWMWA_CAPTION_COLOR, (&raw const color).cast(), size_of::<COLORREF>() as u32);
-    }
 }
 
 /// Bir sonraki tıklamanın altındaki renk. Tıklama hiçbir pencereye geçmez; Esc, sağ tık ve 30 saniye vazgeçirir.
@@ -209,7 +276,7 @@ fn random() -> String {
 
 #[cfg(windows)]
 mod platform {
-    use super::Process;
+    use super::Owner;
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::NetworkManagement::IpHelper::{
         GetExtendedTcpTable, MIB_TCP6TABLE_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
@@ -247,7 +314,7 @@ mod platform {
     }
 
     /// Bu sürecin ve WebView2 süreçlerinin özel belleği (Görev Yöneticisi'nin gösterdiği sayı).
-    pub fn measure(_pages: &[&wry::WebView]) -> Vec<Process> {
+    pub fn measure(owner: impl Fn(u32) -> Owner) -> Vec<(Owner, u64)> {
         let all = processes();
         let mut found = Vec::new();
         let mut queue = vec![std::process::id()];
@@ -256,10 +323,8 @@ mod platform {
                 if *parent == pid && *id != pid && name.to_lowercase().contains("webview2") {
                     queue.push(*id);
                 }
-                if *id == pid {
-                    found.push(Process { name: name.clone(), kb: private_kb(pid) });
-                }
             }
+            found.push((owner(pid), private_kb(pid)));
         }
         found
     }
@@ -352,7 +417,7 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use super::Process;
+    use super::Owner;
     use objc2::msg_send;
     use objc2::runtime::NSObjectProtocol;
     use std::ffi::c_void;
@@ -360,30 +425,31 @@ mod platform {
 
     unsafe extern "C" {
         fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut c_void) -> i32;
-        fn proc_name(pid: i32, buffer: *mut c_void, size: u32) -> i32;
     }
 
     /// WebKit süreçleri çocuğumuz değildir (launchd açar); numaralarını görünümlerin kendisinden alırız.
-    pub fn measure(pages: &[&wry::WebView]) -> Vec<Process> {
-        let mut pids = vec![std::process::id() as i32];
-        for page in pages {
+    /// `views`: sekmesinin numarası (arayüzünki 0) ve görünümü
+    pub fn measure(views: &[(u64, &wry::WebView)]) -> Vec<(Owner, u64)> {
+        let mut pids: Vec<(i32, Owner)> = vec![(std::process::id() as i32, Owner::Ours)];
+        for (tab, page) in views {
             let view = page.webview();
             unsafe {
                 if view.respondsToSelector(objc2::sel!(_webProcessIdentifier)) {
-                    pids.push(msg_send![&view, _webProcessIdentifier]);
+                    pids.push((msg_send![&view, _webProcessIdentifier], if *tab == 0 { Owner::Ours } else { Owner::Tab(*tab) }));
                 }
                 if view.respondsToSelector(objc2::sel!(_gpuProcessIdentifier)) {
-                    pids.push(msg_send![&view, _gpuProcessIdentifier]);
+                    pids.push((msg_send![&view, _gpuProcessIdentifier], Owner::Drawing));
                 }
                 let store = view.configuration().websiteDataStore();
                 if store.respondsToSelector(objc2::sel!(_networkProcessIdentifier)) {
-                    pids.push(msg_send![&store, _networkProcessIdentifier]);
+                    pids.push((msg_send![&store, _networkProcessIdentifier], Owner::Network));
                 }
             }
         }
-        pids.sort();
-        pids.dedup();
-        pids.into_iter().filter(|pid| *pid > 0).map(|pid| Process { name: name(pid), kb: footprint(pid) / 1024 }).collect()
+        // Aynı süreci paylaşan görünümlerden ilki sayılır
+        pids.sort_by_key(|(pid, _)| *pid);
+        pids.dedup_by_key(|(pid, _)| *pid);
+        pids.into_iter().filter(|(pid, _)| *pid > 0).map(|(pid, owner)| (owner, footprint(pid) / 1024)).collect()
     }
 
     /// Etkinlik Monitörü'nün gösterdiği "bellek" (phys_footprint).
@@ -394,12 +460,6 @@ mod platform {
             return 0;
         }
         info[2 + 7]
-    }
-
-    fn name(pid: i32) -> String {
-        let mut buffer = [0u8; 256];
-        let len = unsafe { proc_name(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
-        String::from_utf8_lossy(&buffer[..len.max(0) as usize]).to_string()
     }
 
     pub fn is_listening(port: u16) -> bool {
@@ -445,10 +505,16 @@ fn connects(port: u16) -> bool {
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::Process;
+    use super::Owner;
 
-    pub fn measure(_pages: &[&wry::WebView]) -> Vec<Process> {
-        crate::ram::measure(std::process::id()).into_iter().map(|p| Process { name: p.name, kb: p.kb }).collect()
+    /// WebKitGTK hangi sürecin hangi sayfanın olduğunu söylemez
+    pub fn measure(_views: &[(u64, &wry::WebView)]) -> Vec<(Owner, u64)> {
+        let owner = |name: &str| match name {
+            _ if name.starts_with("WebKitWeb") => Owner::Pages,
+            _ if name.starts_with("WebKitNet") => Owner::Network,
+            _ => Owner::Ours,
+        };
+        crate::ram::measure(std::process::id()).into_iter().map(|p| (owner(&p.name), p.kb)).collect()
     }
 
     pub fn is_listening(port: u16) -> bool {
@@ -485,6 +551,30 @@ mod tests {
         store::save(&door(&paths), &format!("{} yanlis", text.split(' ').next().unwrap()));
         assert_eq!(send(&paths, &["a".to_string()]), None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn memory_is_named_after_its_site() {
+        let frame = |main: bool, url: &str| (main, url.to_string());
+        let known = [
+            Known { pid: 1, owner: Some(Owner::Engine), frames: vec![] },
+            Known { pid: 2, owner: None, frames: vec![frame(true, "http://tuy.arayuz/")] },
+            Known { pid: 3, owner: None, frames: vec![frame(true, "https://a.com/x#ust")] },
+            Known { pid: 4, owner: None, frames: vec![frame(true, "https://b.com/baska")] },
+            Known { pid: 5, owner: None, frames: vec![frame(false, "https://reklam.com/kutu")] },
+        ];
+        let tabs = [(7, "https://a.com/y"), (8, "https://a.com/x"), (9, "https://b.com/")];
+        let of = |pid| owner(&known, pid, &tabs);
+        assert_eq!((of(1), of(2), of(3), of(4)), (Owner::Engine, Owner::Ours, Owner::Tab(8), Owner::Tab(9)));
+        assert_eq!((of(5), of(6), of(std::process::id())), (Owner::Frame("reklam.com".to_string()), Owner::Engine, Owner::Ours));
+    }
+
+    #[test]
+    fn shares_are_summed_and_sorted() {
+        let found = vec![(Owner::Ours, 10), (Owner::Tab(3), 50), (Owner::Ours, 60), (Owner::Tab(4), 5)];
+        let all = shares(found, |id| format!("site{id}"));
+        let short: Vec<_> = all.iter().map(|share| (share.name.as_str(), share.kb, share.kind, share.tab)).collect();
+        assert_eq!(short, [("Tüy", 70, "tuy", 0), ("site3", 50, "site", 3), ("site4", 5, "site", 4)]);
     }
 
     #[test]
