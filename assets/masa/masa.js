@@ -1693,6 +1693,8 @@ window.tuy = {
     if (degisti("surecler", "koyu", "renk")) $("ram").firstElementChild.replaceChildren(...serit(yeni.surecler));
     if (panel) panelCiz();
     olc();
+    // Kendi sayfalarımızdan birinden ötekine geçildi: odak öncekinin satırında kalmasın
+    if (degisti("adres") && yeni.tur === "yonetim" && document.activeElement?.closest("#yonetim")) odakBekleyen = "yonetim";
     if (odakBekleyen) this.odak(odakBekleyen);
     // Kutunun taşındığı ekran şimdi görünür oldu
     if (kutuda && kutuGorunur() && document.activeElement !== adres) kutuyuKoru(() => (adres.focus(), adres.setSelectionRange(...kutuda)));

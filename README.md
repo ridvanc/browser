@@ -2,7 +2,7 @@
 
 Yazılımcılar için, az RAM kullanan tarayıcı. Linux, Windows ve macOS'te çalışır; Rust ile yazıldı. Yanında motor taşımaz, sayfaları sistemdeki motor çizer: Linux'ta WebKitGTK, Windows'ta WebView2, macOS'te WebKit.
 
-![Sekmeler bütün satırda; adres kutusu yalnızca gerekince açılır](docs/sekmeler.png)
+![Ekran ikiye bölünmüş: solda yerel sunucudaki proje, sağda belgesi. Arayüz etkin sitenin rengini alır](docs/bolunmus.png)
 
 Görüntüler Windows ve macOS arayüzünün Linux'taki geliştirme derlemesinden, GPU'suz ve 2x sanal ekranda alındı; sağ alttaki RAM sayısı bu yüzden yüksek. Gerçek ölçümler aşağıda.
 
@@ -72,9 +72,24 @@ Fedora ve Arch paket adlarını `kur.sh` söyler. Kurmadan denemek için: `cargo
 
 ## Neler yapabiliyor
 
-![Başlangıç ekranı](docs/baslangic.png)
+![Yeni sekme](docs/baslangic.png)
 
 macOS'te `Ctrl` yerine `⌘` kullanılır; RAM dökümü `⌥⌘M`, geliştirici araçları `⌥⌘I`.
+
+### Arayüz
+
+Windows ve macOS sürümünde.
+
+| Yetenek | Nasıl |
+|---|---|
+| **Bölünmüş ekran**: iki sekme yan yana, örneğin solda projen, sağda belgesi. Aradaki çizgi sürüklenir | alttaki bölme düğmesi, `Ctrl+Shift+S`, `>bol` ya da sekmeye sağ tıkla: *Yanımda aç* |
+| **Sitenin rengi**: arayüz açık sitenin rengine bürünür, yerel projenle canlı sitesini bir bakışta ayırırsın. Sabit bir renk de seçebilirsin | kendiliğinden; **Ayarlar > Renk** |
+| **Bellek haritası**: hangi site kaç MB tutuyor, tek şeritte. Yanındaki düğme o siteyi uyutur | alttaki şerit, `Ctrl+M` |
+| **Yeni sekme bir çalışma masasıdır**: çalışan sunucular, not, API istekleri, bellek ve son ziyaretler | `Ctrl+T` |
+| **Tek kutu**: adres, arama, `:3000`, `>komut` ve yapıştırılan `curl` aynı yere yazılır | `Ctrl+L`; yeni sekmede ortada durur |
+| **Sekmede port**: yerel sunucunun sekmesi `:3000` rozeti taşır | kendiliğinden |
+
+![Site açıkken adres kutusu görünmez; sekmeler bütün satırda durur](docs/sekmeler.png)
 
 ### API ve yerel geliştirme
 
@@ -150,7 +165,7 @@ Sonuç panoya da kopyalanır.
 
 | Yetenek | Nasıl |
 |---|---|
-| Toplam RAM, süreçlere göre dökümü | penceredeki MB sayısı, `Ctrl+M` |
+| Toplam RAM, dökümü (Windows ve macOS'te sitelere göre) | penceredeki MB sayısı, `Ctrl+M` |
 | Diğer bütün sekmeleri hemen uyutma | `>uyut` |
 | Bu sekmenin uyutulmasını engelleme | `>uyanik` |
 | Sınırları değiştirme | `>ayarlar` |

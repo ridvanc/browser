@@ -151,6 +151,8 @@ impl Host {
 
         #[cfg(target_os = "linux")]
         let view = Host::build(&fixed, builder, window)?;
+        #[cfg(target_os = "linux")]
+        clip_corners(&view);
         #[cfg(not(target_os = "linux"))]
         let view = builder.build_as_child(window)?;
 
@@ -232,6 +234,8 @@ impl Page {
         win::round(&self.view, new);
         #[cfg(target_os = "macos")]
         mac::round(&self.view, radius);
+        #[cfg(target_os = "linux")]
+        CORNER.set(radius);
     }
 
     /// Yüklemeyi yarıda keser.
@@ -862,6 +866,34 @@ pub mod mac {
             this
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+thread_local!(static CORNER: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) });
+
+/// Geliştirme derlemesinde sayfa, yuvarlak köşeli bir yolun içine çizilir.
+#[cfg(target_os = "linux")]
+fn clip_corners(view: &WebView) {
+    use gtk::glib::translate::ToGlibPtr;
+    use gtk::prelude::{Cast, WidgetExt};
+    use std::f64::consts::{FRAC_PI_2, PI};
+    use wry::WebViewExtUnix;
+    view.webview().connect_draw(|widget, picture| {
+        let (radius, right, bottom) = (CORNER.get(), f64::from(widget.allocated_width()), f64::from(widget.allocated_height()));
+        for (x, y, start) in [(right - radius, radius, -FRAC_PI_2), (right - radius, bottom - radius, 0.0), (radius, bottom - radius, FRAC_PI_2), (radius, radius, PI)] {
+            picture.arc(x, y, radius, start, start + FRAC_PI_2);
+        }
+        picture.clip();
+        // GTK her dinleyiciden sonra kırpmayı geri alır; bu yüzden asıl çizim buradan çağrılır
+        unsafe {
+            let widget: *mut gtk::ffi::GtkWidget = widget.upcast_ref::<gtk::Widget>().to_glib_none().0;
+            let class = (*widget.cast::<gtk::glib::gobject_ffi::GTypeInstance>()).g_class.cast::<gtk::ffi::GtkWidgetClass>();
+            if let Some(draw) = (*class).draw {
+                draw(widget, picture.to_raw_none());
+            }
+        }
+        gtk::glib::Propagation::Stop
+    });
 }
 
 #[cfg(test)]
