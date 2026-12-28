@@ -103,7 +103,7 @@ kbd { font: inherit; font-size: 11.5px; color: var(--soluk); white-space: nowrap
 #oneriler .grup-adi { height: 26px; color: var(--soluk); font-size: 11.5px; font-weight: 600; } #oneriler .grup-adi:hover { background: none; }
 
 /* Sekmeler bütün satırı kullanır; etkin olan daha geniştir ve site adını da gösterir. main > #sekmeler: solda */
-#sekmeler { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; margin-left: 5px; }
+#sekmeler { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; margin-left: 5px; scroll-padding-right: 36px; }
 .sekme { position: relative; display: flex; align-items: center; gap: 8px; flex: 0 1 auto; width: 210px; min-width: 36px; height: 34px; container-type: inline-size; padding: 0 6px 0 10px; margin: 0 1px; color: var(--soluk); border: 1px solid transparent; border-radius: 11px; overflow: hidden; }
 .sekme.tasiniyor { opacity: .75; border-color: var(--vurgu); }
 .sekme:hover { background: color-mix(in srgb, var(--kabarik) 60%, transparent); color: var(--yazi); }
