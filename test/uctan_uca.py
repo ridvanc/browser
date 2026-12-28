@@ -31,9 +31,18 @@ SAYFALAR = {
     "/giris": "<title>Giris</title><form action=/girildi><input name=ad value=ali><input type=password name=sifre autofocus oninput=\"document.title='doldu '+value\"><button>Gir</button></form>",
     "/kaydol": "<title>Kaydol</title><form action=/girildi><input name=ad value=yeni1><input type=password autocomplete=new-password name=sifre autofocus oninput=\"document.title='uzun '+value.length\"><button>Kaydol</button></form>",
     "/girildi": "<title>Girildi</title>",
+    "/kimlik-ic": "<script>parent.postMessage(navigator.platform+new Date(0).getTimezoneOffset(),'*')</script>",
+    "/kimlik": """<title>Kimlik</title><textarea></textarea><iframe src="http://localhost:{b}/kimlik-ic"></iframe><script>
+        const t=document.createElement('canvas'),k=t.getContext('2d');t.width=200;t.height=40;k.font='15px serif';k.fillText('Cwm fjord',2,20);k.arc(150,20,12,0,7);k.fill();
+        const f=document.createElement('iframe');document.body.append(f);const g=document.createElement('canvas').getContext('webgl');
+        const y=new Date(2026,6,1,12);
+        onmessage=(e)=>fetch('/kimlik-yaz',{method:'POST',body:JSON.stringify({ajan:navigator.userAgent,platform:navigator.platform,cekirdek:navigator.hardwareConcurrency,dil:navigator.language,
+          saat:Intl.DateTimeFormat().resolvedOptions().timeZone,fark:y.getTimezoneOffset(),an:+y,metin:String(y),ekran:[screen.width,screen.height],en:innerWidth,tuval:t.toDataURL(),ayni:t.toDataURL()===t.toDataURL(),
+          kart:g&&g.getExtension('WEBGL_debug_renderer_info')&&g.getParameter(37446),bos:f.contentWindow.navigator.platform,ic:e.data,cerez:document.cookie})}).then(()=>{document.cookie='kalici=1;max-age=9999';document.title='bitti'});</script>""",
     "/bag": "<title>Bag</title><a id=a href='/uzun' target=_blank>aç</a><script>a.focus()</script>",
 }
 istekler = []
+kimlikler = []
 
 
 class Yanit(http.server.BaseHTTPRequestHandler):
@@ -54,6 +63,10 @@ class Yanit(http.server.BaseHTTPRequestHandler):
         elif yol == "/gonder":
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
             govde = "alindi"
+        elif yol == "/kimlik-yaz":
+            gelen = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            kimlikler.append(dict(gelen, basliklar={ad: self.headers.get(ad) or "" for ad in ("User-Agent", "Accept-Language", "Sec-CH-UA")}))
+            govde = ""
         elif yol == "/yonlen":
             self.send_response(302)
             self.send_header("Location", "/api")
@@ -307,6 +320,58 @@ def enter():
 
 def fare(komut):
     subprocess.run(["xdotool", *komut.split()])
+
+
+def kimlik_dene():
+    """Parmak izi: sayfanın gördüğü ve sunucuya giden değerler birlikte değişmeli."""
+    def sonra(komut):
+        """Komutu çalıştırır, yeniden kurulan sayfanın gördüklerini döndürür."""
+        onceki = len(kimlikler)
+        tuy(komut)
+        bitis = time.time() + 20
+        while len(kimlikler) == onceki and time.time() < bitis:
+            time.sleep(0.2)
+        time.sleep(0.3)
+        return kimlikler[-1] if len(kimlikler) > onceki else {}
+
+    gercek = sonra(kok + "/kimlik")
+    bekle("kimlik kapalıyken durum boş", lambda: not durum()["kimlik"]["acik"] and gercek["ic"].startswith(gercek["platform"]), 1)
+    ilk = sonra(">kimlik windows")
+    print("       ", {ad: deger for ad, deger in ilk.items() if ad != "tuval"}, flush=True)
+    bekle("sayfa Windows'ta Chrome görüyor", lambda: ilk["platform"] == "Win32" and "Windows NT 10.0" in ilk["ajan"] and "Chrome/" in ilk["ajan"], 1)
+    bekle("sunucuya giden kimlik de aynı", lambda: ilk["basliklar"]["User-Agent"] == ilk["ajan"], 1)
+    if SISTEM == "Windows":
+        bekle("Sec-CH-UA başlığı Chrome diyor", lambda: "Google Chrome" in ilk["basliklar"]["Sec-CH-UA"], 1)
+    bekle("çerçeveler de aynı kimlikte", lambda: ilk["bos"] == "Win32" and ilk["ic"].startswith("Win32"), 1)
+    bekle("ekran pencereden küçük değil, ekran kartı uyuyor", lambda: ilk["ekran"][0] >= ilk["en"] and (ilk["kart"] is None or "Direct3D11" in ilk["kart"]), 1)
+    bekle("çizim izi gerçeğinden farklı ve kararlı", lambda: ilk["tuval"] != gercek["tuval"] and ilk["ayni"], 1)
+    bekle("aynı kimlik yenileyince de aynı", lambda: (lambda k: k["tuval"] == ilk["tuval"] and k["ekran"] == ilk["ekran"])(sonra(">yenile")), 1)
+    tuy(">kimlik")
+    time.sleep(1.5)
+    resim("16-kimlik")
+    yeni = sonra(">kimlik yeni")
+    bekle("yeni kimlik başka iz bırakıyor", lambda: yeni["platform"] == "Win32" and yeni["tuval"] not in (ilk["tuval"], gercek["tuval"]), 1)
+    tokyo = sonra(">kimlik saat asia/tokyo")
+    bekle("saat dilimi değişiyor", lambda: tokyo["saat"] == "Asia/Tokyo" and tokyo["fark"] == -540 and tokyo["an"] == 1782874800000 and "GMT+0900" in tokyo["metin"] and tokyo["ic"] == "Win32-540", 1)
+    japonca = sonra(">kimlik dil ja-JP")
+    bekle("dil değişiyor", lambda: japonca["dil"] == "ja-JP" and (SISTEM != "Windows" or japonca["basliklar"]["Accept-Language"].startswith("ja-JP,ja")), 1)
+    tuy(">kimlik saat Mars/Olimpos")
+    time.sleep(1)
+    bekle("olmayan saat dilimi alınmıyor", lambda: durum()["kimlik"]["saat"] == "Asia/Tokyo", 1)
+    telefon = sonra(">kimlik iphone")
+    bekle("iPhone kimliği sayfayı da daraltıyor", lambda: "iPhone" in telefon["ajan"] and telefon["en"] < 460, 1)
+    bekle("çerezler kimlikle birlikte silinmiyor", lambda: "kalici" in telefon["cerez"], 1)
+    tuy(">kimlik cerez-sil")
+    bekle("çerez silme ayarı açılıyor", lambda: durum()["kimlik"]["cerez_sil"], 5)
+    silinen = sonra(">kimlik yeni")
+    bekle("istenirse yeni kimlik çerezleri de siliyor", lambda: silinen["cerez"] == "" and silinen["tuval"] != telefon["tuval"], 1)
+    tuy(">kimlik cerez-sil")
+    tuy(">kimlik")  # aynı komut paneli kapatır
+    time.sleep(1)
+    donus = sonra(">kimlik gercek")
+    farkli = [ad for ad in gercek if ad != "cerez" and donus.get(ad) != gercek[ad]]
+    bekle(f"gerçek kimliğe dönülüyor {farkli or ''}", lambda: not farkli, 1)
+    tuy(">kapat")
 
 
 def kendi_sayfalari():
@@ -585,6 +650,7 @@ try:
     bekle("indirme başlatan sayfa açık kalıyor", lambda: len(durum()["sekmeler"]) == adet and etkin()["adres"].endswith("/uzun?agir"), 6)
     tuy(">kapat")
     bekle("sekmesi kapanan indirme tamamlanıyor", lambda: len(durum()["sekmeler"]) == adet - 1 and yonetim("indirilenler")[0] == ["agir.bin", "bitti", 50000])
+    kimlik_dene()
     kendi_sayfalari()
     tuy(kok + "/uzun")
     bekle("uzun sayfa açılıyor", lambda: etkin()["baslik"] == "Uzun")

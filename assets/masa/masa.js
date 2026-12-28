@@ -7,6 +7,7 @@ const mac = sistem === "macos";
 const yolla = (...parts) => window.ipc.postMessage(JSON.stringify(parts));
 
 const SIMGELER = {
+  kimlik: "M3.200 9.500V7.500a4.800 4.800 0 0 1 9.600 0c0 1.700.1 2.900-.3 4.300M5.600 13c-.3-1.300-.3-2.600-.3-5.300a2.700 2.700 0 0 1 5.400 0c0 2.400 0 4-.5 5.900M8 7.700c0 2.700 0 4.300-.3 6.100",
   geri: "M10 3 5 8l5 5", ileri: "m6 3 5 5-5 5", yenile: "M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3", kapat: "m4 4 8 8M12 4l-8 8",
   menu: "M3 4.5h10M3 8h10M3 11.5h10", arti: "M8 3v10M3 8h10", yukari: "m3 10 5-5 5 5", asagi: "m3 6 5 5 5-5",
   yildiz: "m8 2 1.8 3.7 4.1.6-3 2.9.7 4-3.6-1.9-3.6 1.9.7-4-3-2.9 4.1-.6Z", kilit: "M4 7.5h8V13H4ZM5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2",
@@ -195,13 +196,17 @@ else {
 }
 
 // --- Sağ panel ---
-const PANELLER = { menu: "Menü", ram: "RAM dökümü", not: "Not defteri", sifre: "Şifreler" };
+const PANELLER = { menu: "Menü", ram: "RAM dökümü", not: "Not defteri", sifre: "Şifreler", kimlik: "Kimlik" };
 function panelAc(ad) {
   panel = ad;
   $("panel").hidden = !ad;
   $("panel-adi").textContent = PANELLER[ad] || "";
   for (const biri in PANELLER) $("panel-" + biri).hidden = biri !== ad;
   if (ad === "not") $("panel-not").focus();
+  if (ad === "kimlik" && durum) {
+    kimlikCiz();
+    $("kimlik-yeni").focus();
+  }
   if (ad === "menu") {
     if (durum) menuCiz();
     $("menu-suz").value = "";
@@ -218,7 +223,7 @@ const GRUPLAR = {
   " 1": ["yeni", "gizli"],
   " 2": ["gecmis", "indirilenler", "yer-imleri", "sifre"],
   " 3": ["bul", "yazdir", "ekran", "tam-ekran"],
-  "Geliştirme": ["ag", "konsol", "depo", "api", "istek ", "ortam ", "sahte", "not", "mobil", "genislik ", "yan-yana", "izle ", "renk", "kaynak", "js", "resim"],
+  "Geliştirme": ["ag", "konsol", "depo", "api", "istek ", "ortam ", "sahte", "not", "kimlik", "kimlik yeni", "mobil", "genislik ", "yan-yana", "izle ", "renk", "kaynak", "js", "resim"],
   "Bu sayfa": ["oku", "gece", "doldur", "temizle", "cerez ", "yerel ", "engelleyici"],
   "Bellek ve sekmeler": ["ram", "uyut", "uyanik", "yan"],
   "İçeri al ve temizle": ["yer-imi-al", "sifre-al", "tarama-sil", "cubuk", "engelle"],
@@ -278,10 +283,66 @@ function panelCiz() {
     const uyut = kur("button", "birincil", "Diğer sekmeleri uyut");
     uyut.addEventListener("click", () => yolla("komut", "uyut"));
     $("panel-ram").replaceChildren(kur("div", "toplam", durum.ram + " MB"), ...satirlar, kur("p", "", `${durum.sekmeler.length} sekme, ${uyku} tanesi uykuda. Uyuyan sekme bellek kullanmaz.`), uyut);
+  } else if (panel === "kimlik") {
+    kimlikCiz();
   } else if (panel === "menu") {
     $("yakinlik").hidden = durum.tur !== "sayfa";
     $("yakinlik").children[2].textContent = "%" + durum.yakinlik;
   }
+}
+
+// --- Kimlik: sitelerin gördüğü cihaz, dil ve saat dilimi ---
+const CIHAZLAR = [["", "Gerçek", "Değiştirme"], ["windows", "Windows", "Chrome"], ["mac", "Mac", "Safari"], ["linux", "Linux", "Firefox"], ["iphone", "iPhone", "Safari"], ["android", "Android", "Chrome"]];
+const DILLER = [["", "Gerçek"], ["tr-TR", "Türkçe"], ["en-US", "English (US)"], ["en-GB", "English (UK)"], ["de-DE", "Deutsch"], ["fr-FR", "Français"], ["es-ES", "Español"], ["it-IT", "Italiano"], ["pt-BR", "Português (Brasil)"], ["nl-NL", "Nederlands"], ["ru-RU", "Русский"], ["ar-SA", "العربية"], ["ja-JP", "日本語"], ["ko-KR", "한국어"], ["zh-CN", "简体中文"]];
+const DILIMLER = [["", "Gerçek"], ["Europe/Istanbul", "İstanbul"], ["Europe/London", "Londra"], ["Europe/Berlin", "Berlin"], ["America/New_York", "New York"], ["America/Los_Angeles", "Los Angeles"], ["America/Sao_Paulo", "São Paulo"], ["Asia/Dubai", "Dubai"], ["Asia/Tokyo", "Tokyo"], ["Australia/Sydney", "Sidney"], ["UTC", "UTC"]];
+let kimlikCizilen = "";
+function kimlikCiz() {
+  const k = durum.kimlik;
+  if (kimlikCizilen === JSON.stringify(k)) return;
+  kimlikCizilen = JSON.stringify(k);
+  const odaktaki = document.activeElement?.closest("#panel-kimlik") && document.activeElement.dataset.odak;
+  const isle = (el, ad) => ((el.dataset.odak = ad), el);
+  const cihazlar = CIHAZLAR.map(([ad, yazi, tarayici]) => {
+    const el = kur("button", ad === k.cihaz ? "secili" : "", kur("b", "", yazi), kur("small", "", tarayici));
+    // "Gerçek" yalnızca cihazı değil, her şeyi geri alır
+    el.addEventListener("click", () => yolla("komut", "kimlik " + (ad || "gercek")));
+    return isle(el, "cihaz" + ad);
+  });
+  const secim = (ne, yazi, secenekler, hepsi) => {
+    const el = kur("select");
+    const kalan = [...hepsi, k[ne]].filter((d) => !secenekler.some(([deger]) => deger === d));
+    el.append(...secenekler.map(([deger, ad]) => new Option(ad, deger)));
+    if (kalan.length) {
+      const grup = kur("optgroup");
+      grup.label = "Hepsi";
+      grup.append(...[...new Set(kalan)].map((d) => new Option(d.replaceAll("_", " "), d)));
+      el.append(grup);
+    }
+    el.value = k[ne];
+    el.addEventListener("change", () => yolla("kimlik-yaz", ne, el.value));
+    return kur("label", "kimlik-satir", kur("span", "", yazi), isle(el, ne));
+  };
+  const kutu = (ne, komut, yazi, aciklama) => {
+    const el = kur("input", "acma");
+    el.type = "checkbox";
+    el.checked = k[ne];
+    el.addEventListener("change", () => yolla("komut", "kimlik " + komut));
+    return kur("label", "kimlik-satir", kur("span", "", yazi, kur("small", "", aciklama)), isle(el, ne));
+  };
+  const yeni = isle(dugme("Yeni kimlik", () => yolla("komut", "kimlik yeni"), "birincil"), "yeni");
+  yeni.id = "kimlik-yeni";
+  $("panel-kimlik").replaceChildren(
+    kur("div", "kimlik-kart" + (k.acik ? " acik" : ""), simge("kimlik"), kur("div", "", kur("b", "", k.baslik, ...(k.iz ? [kur("code", "", k.iz)] : [])), kur("small", "", k.ozet || "Siteler bu bilgisayarı olduğu gibi görür"))),
+    yeni,
+    kur("div", "cihazlar", ...cihazlar),
+    secim("dil", "Dil", DILLER, []),
+    secim("saat", "Saat dilimi", DILIMLER, Intl.supportedValuesOf?.("timeZone") ?? []),
+    kutu("her_acilista", "her-acilista", "Her açılışta yeni kimlik", "Tüy her açıldığında kendiliğinden değişir"),
+    kutu("cerez_sil", "cerez-sil", "“Yeni kimlik” çerezleri de silsin", "Bütün sitelerdeki oturumların kapanır"),
+    kur("p", "", "Bütün sekmelerde geçerlidir. IP adresin değişmez. Çerezleri silmezsen, girişli olduğun site seni yine tanır."),
+    isle(dugme("Parmak izimi ölç", () => yolla("komut", "yeni https://coveryourtracks.eff.org/")), "olc"),
+  );
+  if (odaktaki) $("panel-kimlik").querySelector(`[data-odak="${odaktaki}"]`)?.focus();
 }
 let notZamani = 0;
 const notKaydet = () => (clearTimeout(notZamani), yolla("not-yaz", $("panel-not").value));
@@ -376,7 +437,7 @@ function anahtarCiz() {
 }
 
 // --- Alt çubuk: sık kullanılanlar ve bu sekmenin ayarları ---
-const SOL = [["ag", "ag", "Ağ", "Ağ izleyici", "Ctrl+Shift+E"], ["konsol", "konsol", "Konsol", "Konsol", "Ctrl+Shift+J"], ["depo", "depo", "Depo", "Çerezler ve sayfa depoları", "Ctrl+Shift+D"], ["api", "api", "API", "API istemcisi", "Ctrl+E"], ["not", "not", "Not", "Not defteri", "Ctrl+Shift+Y"], ["komut", "komut", "Komut", "Komutlar", "Ctrl+K"]];
+const SOL = [["ag", "ag", "Ağ", "Ağ izleyici", "Ctrl+Shift+E"], ["konsol", "konsol", "Konsol", "Konsol", "Ctrl+Shift+J"], ["depo", "depo", "Depo", "Çerezler ve sayfa depoları", "Ctrl+Shift+D"], ["api", "api", "API", "API istemcisi", "Ctrl+E"], ["not", "not", "Not", "Not defteri", "Ctrl+Shift+Y"], ["kimlik", "kimlik", "Kimlik", "Kimlik: sitelerin gördüğü cihaz ve parmak izi", "Ctrl+Shift+U"], ["komut", "komut", "Komut", "Komutlar", "Ctrl+K"]];
 const GENISLIKLER = [[0, "Tam"], [390, "390"], [768, "768"], [1024, "1024"]];
 const GECISLER = [["mobil", "telefon", "Telefon"], ["js", "betik", "JavaScript"], ["engelleyici", "kalkan", "Engelleyici"]];
 for (const [ad, sekil, yazi, baslik, kisayol] of SOL) {
@@ -406,12 +467,15 @@ function cubukSec() {
   for (const el of $("cubuk-sol").children) {
     const ad = el.dataset.ad;
     el.classList.toggle("secili", ad === "api" ? durum?.tur === "api" : ad === cekmece || ad === panel);
+    // Unutulmasın: kimlik değişikken düğmesi renkli kalır
+    if (ad === "kimlik") el.classList.toggle("degisik", !!durum?.kimlik.acik);
   }
 }
 function cubukCiz() {
   const sayfa = durum.tur === "sayfa";
   $("genislikler").hidden = $("gecisler").hidden = !sayfa;
   cubukSec();
+  $("cubuk-sol").querySelector("[data-ad=kimlik]").title = `Kimlik: ${durum.kimlik.acik ? durum.kimlik.baslik : "gerçek"} (${tus("Ctrl+Shift+U")})`;
   const kiyas = sayfa && durum.kiyas;
   for (const el of $("genislikler").children) el.classList.toggle("secili", el === yanYana ? !!kiyas : !kiyas && Number(el.dataset.px) === durum.genislik);
   $("kiyas").hidden = !kiyas;
@@ -1474,6 +1538,16 @@ window.tuy = {
     $("bildirim").classList.toggle("ustte", !$("cekmece").hidden || durum?.tur !== "sayfa");
     zamanlayici = setTimeout(temizle, saniye * 1000);
     olc();
+  },
+  /** `>kimlik dil …` ve `>kimlik saat …`: böyle bir dil ya da saat dilimi var mı? */
+  kimlikSina([ne, deger]) {
+    if (!deger || deger === "gercek") return yolla("kimlik-yaz", ne, "");
+    let bulunan;
+    try {
+      bulunan = ne === "dil" ? Intl.DateTimeFormat.supportedLocalesOf(deger)[0] : new Intl.DateTimeFormat("tr", { timeZone: deger }).resolvedOptions().timeZone;
+    } catch {}
+    if (bulunan) yolla("kimlik-yaz", ne, bulunan);
+    else this.bildir([ne === "dil" ? `Böyle bir dil yok: ${deger} (örnek: ja-JP)` : `Böyle bir saat dilimi yok: ${deger} (örnek: Asia/Tokyo)`, 6]);
   },
   sor(url) {
     $("sor").firstElementChild.textContent = `Bu sayfa başka bir uygulama açmak istiyor: ${url}`;

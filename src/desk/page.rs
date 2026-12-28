@@ -1,6 +1,7 @@
 //! Tek bir web sayfasının görünümü: kurulumu, sayfadan gelen olaylar ve motora özel ayarlar.
 
 use super::tap::Tap;
+use super::identity::{self, Identity};
 use super::{Event, Tab};
 use crate::address;
 use crate::store::Settings;
@@ -16,7 +17,6 @@ const LOGIN: &str = include_str!("../../assets/masa/giris.js");
 const PAGE: &str = include_str!("../../assets/masa/sayfa.js");
 const JSON_VIEW: &str = include_str!("../../assets/json.js");
 
-const MOBILE_AGENT: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
 /// WKWebView kendini Safari diye tanıtmaz; bazı siteler o zaman "desteklenmeyen tarayıcı" der
 #[cfg(target_os = "macos")]
 const MAC_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15";
@@ -64,7 +64,7 @@ impl Host {
         builder.build_gtk(fixed)
     }
 
-    pub fn open(&mut self, window: &Window, proxy: &EventLoopProxy<Event>, tab: &Tab, settings: &Settings, fake: Option<&str>, bounds: Rect) -> wry::Result<Page> {
+    pub fn open(&mut self, window: &Window, proxy: &EventLoopProxy<Event>, tab: &Tab, settings: &Settings, identity: &Identity, fake: Option<&str>, bounds: Rect) -> wry::Result<Page> {
         let id = tab.id;
         let blocker = Rc::new(Cell::new(tab.blocker && settings.blocker));
         let send = |proxy: &EventLoopProxy<Event>| {
@@ -78,18 +78,20 @@ impl Host {
         #[cfg(any(windows, target_os = "macos"))]
         let domains = self.domains.clone();
 
-        let mut builder = self
-            .builder()
-            .with_bounds(bounds)
+        let mut builder = self.builder().with_bounds(bounds);
+        // Sayfanın ve bizim öteki betiklerimizin önünde
+        if let Some(script) = identity.script(tab.mobile) {
+            builder = builder.with_initialization_script_for_main_only(script, false);
+        }
+        builder = builder
             .with_initialization_script_for_main_only(tracker(), false)
             .with_initialization_script_for_main_only(LOGIN.to_string(), true)
             .with_initialization_script(PAGE.replace("/*JSON*/", JSON_VIEW));
-        if tab.mobile {
-            builder = builder.with_user_agent(MOBILE_AGENT);
-        }
+        let agent = identity.agent(tab.mobile).or_else(|| tab.mobile.then(identity::iphone));
         #[cfg(target_os = "macos")]
-        if !tab.mobile {
-            builder = builder.with_user_agent(MAC_AGENT);
+        let agent = agent.or_else(|| Some(MAC_AGENT.to_string()));
+        if let Some(agent) = agent {
+            builder = builder.with_user_agent(agent);
         }
         if !tab.js {
             builder = builder.with_javascript_disabled();
@@ -154,6 +156,10 @@ impl Host {
         #[cfg(windows)]
         if let Err(error) = win::prepare(&view, id, proxy, &blocker, &domains, tap.sender()) {
             let _ = proxy.send_event(Event::Note(format!("WebView2 ayarlanamadı: {error}"), 8));
+        }
+        #[cfg(windows)]
+        if let Some(headers) = identity.headers(tab.mobile) {
+            win::call(&view, "Emulation.setUserAgentOverride", &headers.to_string(), |_| {});
         }
         #[cfg(target_os = "macos")]
         let _delegate = {

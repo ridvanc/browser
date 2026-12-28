@@ -24,6 +24,8 @@ pub const LIST: &[(&str, &str, &str)] = &[
     ("oku", "Okuma görünümü", ""),
     ("gece", "Sayfayı koyulaştır", ""),
     ("ekran", "Tam sayfa ekran görüntüsü", ""),
+    ("kimlik", "Kimlik: parmak izi, dil, saat dilimi", "Ctrl+Shift+U"),
+    ("kimlik yeni", "Sitelere yeni bir cihaz gibi görün", ""),
     ("mobil", "Telefon görünümü", ""),
     ("yan-yana", "Genişlikler yan yana", ""),
     ("genislik ", "Sayfa genişliğini ayarla (px)", "Ctrl+Shift+M"),
@@ -63,7 +65,7 @@ pub const LIST: &[(&str, &str, &str)] = &[
 #[cfg(any(gtk, test))]
 pub const NOT_ON_GTK: &[&str] = &[
     "ag", "konsol", "depo", "cerez", "yerel", "istek", "ortam", "sahte", "yan-yana", "guncelle", "sifre", "doldur", "sifre-al",
-    "gecmis", "yer-imleri", "yer-imi-al", "cubuk", "tam-ekran", "tarama-sil", "ayar-dosyasi"];
+    "gecmis", "yer-imleri", "yer-imi-al", "cubuk", "tam-ekran", "tarama-sil", "ayar-dosyasi", "kimlik", "kimlik yeni"];
 
 /// Yardım metninden verilen komutların satırlarını çıkarır.
 pub fn without(help: &str, commands: &[&str]) -> String {

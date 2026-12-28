@@ -190,6 +190,10 @@ pub fn close_door(paths: &Paths) {
     let _ = std::fs::remove_file(door(paths));
 }
 
+pub fn random_u32() -> u32 {
+    std::collections::hash_map::RandomState::new().build_hasher().finish() as u32
+}
+
 /// Standart kitaplığın karma anahtarları işletim sisteminin rastgele kaynağından gelir.
 fn random() -> String {
     let mut out = String::new();

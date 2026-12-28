@@ -8,6 +8,7 @@ mod console;
 mod cookies;
 mod fake;
 mod http;
+mod identity;
 mod import;
 mod keys;
 mod library;
@@ -32,6 +33,7 @@ use crate::watch::{self, Watch};
 use crate::{blocker, catalog, tools};
 use console::Said;
 use cookies::{Change, Key};
+use identity::Identity;
 use library::Download;
 use page::{Host, Page};
 use saved::Saved;
@@ -132,6 +134,8 @@ pub enum Event {
     DepotChanged(u64),
     /// Çekmecede birikenleri arayüze yolla
     ShowDrawer,
+    /// Çerezler silindi, sekme yeni kimliğiyle açılabilir
+    Wake(u64),
     /// Sitenin çerezleri silindi, sıra sayfanın depolarında
     CookiesCleared(u64),
     #[allow(dead_code)] // yalnızca macOS
@@ -163,6 +167,10 @@ pub struct Tab {
     night: bool,
     /// 0 = pencere kadar
     width: f64,
+    /// Eni telefon kimliği verdi, kimlik değişince geri alınır
+    phone_width: bool,
+    /// Sayfanın kurulduğu andaki `Desk::identity_turn`
+    identity_turn: u32,
     scroll: u32,
     /// Yükleme bitince dönülecek yer
     return_to: u32,
@@ -197,6 +205,8 @@ impl Tab {
             zoom: 1.0,
             night: false,
             width: 0.0,
+            phone_width: false,
+            identity_turn: 0,
             scroll: 0,
             return_to: 0,
             net: None,
@@ -294,6 +304,9 @@ struct Desk {
     vault: vault::Vault,
     /// Sistem şifrelerin anahtarını vermedi
     vault_refused: bool,
+    identity: Identity,
+    /// Kimlik kaç kez değişti
+    identity_turn: u32,
     question: Option<logins::Question>,
     suggest: Option<suggest::Suggestion>,
     /// Panoya konan şifre
@@ -340,6 +353,12 @@ fn from_home(text: &str) -> PathBuf {
 
 fn is_native(url: &str) -> bool {
     address::is_native(url) || url == TEXT_PAGE || Desk::own_kind(url)
+}
+
+/// Pencerenin CSS pikseli olarak içi.
+fn inner_size(window: &Window) -> (u32, u32) {
+    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    (size.width as u32, size.height as u32)
 }
 
 /// Şeması ve sondaki bölüsü atılmış adres.
@@ -558,6 +577,13 @@ impl Desk {
         let _ = page::win::catch_keys(&ui, &proxy);
 
         let side = settings.side_tabs;
+        let mut known = Identity::parse(&store::load(&paths.identity()));
+        if known.fresh {
+            known.renew(inner_size(&window), system::random_u32);
+            if !private {
+                store::save(&paths.identity(), &known.text());
+            }
+        }
         Desk {
             tabs: Vec::new(),
             compare: None,
@@ -597,6 +623,8 @@ impl Desk {
             depot: Vec::new(),
             vault: vault::Vault::new(&paths.data),
             vault_refused: false,
+            identity: known,
+            identity_turn: 0,
             question: None,
             suggest: None,
             copied: None,
@@ -721,11 +749,18 @@ impl Desk {
             return;
         }
         let (net_on, console_on) = (self.net_on && id == self.active, self.console_on && id == self.active);
+        let (phone, turn) = (self.identity.phone_width(), self.identity_turn);
         let tab = &mut self.tabs[at];
+        tab.identity_turn = turn;
+        match phone {
+            Some(width) if tab.phone_width || tab.width == 0.0 => (tab.width, tab.phone_width) = (width, true),
+            None if tab.phone_width => (tab.width, tab.phone_width) = (0.0, false),
+            _ => {}
+        }
         tab.net = net_on.then(|| net::Log::new(&tab.url));
         tab.console = console_on.then(console::Log::new);
         let tab = &self.tabs[at];
-        match self.host.open(&self.window, &self.proxy, tab, &self.settings, fake::script(&self.fakes).as_deref(), bounds) {
+        match self.host.open(&self.window, &self.proxy, tab, &self.settings, &self.identity, fake::script(&self.fakes).as_deref(), bounds) {
             Ok(page) => {
                 let tab = &mut self.tabs[at];
                 tab.page = Some(page);
@@ -783,6 +818,78 @@ impl Desk {
             self.wake(id);
             self.place();
         }
+    }
+
+    /// Uyutulursa bir şey kaybolur: yazı, ses, indirme, geliştirici araçları.
+    fn is_busy(&self, tab: &Tab) -> bool {
+        tab.dirty || tab.keep_awake || self.is_downloading(tab.id) || tab.page.as_ref().is_some_and(|p| p.view.is_devtools_open() || p.is_playing())
+    }
+
+    /// Kimlik görünüm kurulurken verilir: açık sekme yeniden kurulur, ötekiler uyur ve seçilince yenisiyle gelir.
+    fn set_identity(&mut self, new: Identity, wipe: bool) {
+        let change = new.change(&self.identity);
+        self.identity = new;
+        if !self.private {
+            store::save(&self.paths.identity(), &self.identity.text());
+        }
+        let Some(change) = change else { return };
+        self.identity_turn += 1;
+        self.end_compare();
+        let active = self.active;
+        let awake: Vec<(u64, bool)> = self.tabs.iter().filter(|t| t.page.is_some()).map(|t| (t.id, if t.id == active { t.dirty } else { self.is_busy(t) })).collect();
+        let mut left = 0;
+        for (id, busy) in awake {
+            match busy {
+                true => left += 1,
+                false if id == active && !wipe => self.rebuild(id),
+                false => self.sleep(id),
+            }
+        }
+        if wipe {
+            // Silme arkada yürür; sayfa eski çerezlerle açılmasın diye biraz beklenir
+            if let Err(error) = self.ui.clear_all_browsing_data() {
+                return self.note(&format!("Çerezler silinemedi: {error}"), 8);
+            }
+            let proxy = self.proxy.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(700));
+                let _ = proxy.send_event(Event::Wake(active));
+            });
+        }
+        let wiped = if wipe { ". Çerezler silindi" } else { "" };
+        match left {
+            0 => self.note(&format!("{change}{wiped}"), 4),
+            _ if self.current().is_some_and(|t| t.page.is_some() && t.identity_turn != self.identity_turn) => {
+                self.note_with(&format!("{change}{wiped}. Bu sayfada yazdıkların var, silinmesin diye yenilenmedi"), 12, &[("Yenile", "yenile".to_string())])
+            }
+            _ => self.note(&format!("{change}{wiped}. {left} sekme eskisiyle kaldı (yazı, ses ya da indirme var), yenileyince geçer"), 9),
+        }
+        self.soon(1200);
+    }
+
+    /// `>kimlik …`
+    fn identity_command(&mut self, argument: &str) {
+        let (name, value) = argument.split_once(' ').map(|(name, value)| (name, value.trim())).unwrap_or((argument, ""));
+        let mut new = self.identity.clone();
+        match name {
+            "" => {
+                let _ = self.ui.focus();
+                return self.tell_ui("panel", &json!("kimlik"));
+            }
+            "yeni" => {
+                new.renew(inner_size(&self.window), system::random_u32);
+                let wipe = new.wipe;
+                return self.set_identity(new, wipe);
+            }
+            "gercek" => new.clear(),
+            "her-acilista" => new.fresh = !new.fresh,
+            "cerez-sil" => new.wipe = !new.wipe,
+            // Dilin ve dilimin gerçekten var olduğuna motor bakar, `kimlik-yaz` ile döner
+            "dil" | "saat" => return self.tell_ui("kimlikSina", &json!([name, value])),
+            _ if value.is_empty() && new.set_device(name, inner_size(&self.window), system::random_u32) => {}
+            _ => return self.note("Örnek: >kimlik yeni · >kimlik iphone · >kimlik dil ja-JP · >kimlik saat Asia/Tokyo · >kimlik gercek", 8),
+        }
+        self.set_identity(new, false);
     }
 
     fn close(&mut self, id: u64) {
@@ -863,7 +970,7 @@ impl Desk {
             let id = self.next_id;
             self.next_id += 1;
             let copy = Tab { js, blocker, zoom: scale, ..Tab::new(id, &url, "") };
-            match self.host.open(&self.window, &self.proxy, &copy, &self.settings, fake::script(&self.fakes).as_deref(), *bounds) {
+            match self.host.open(&self.window, &self.proxy, &copy, &self.settings, &self.identity, fake::script(&self.fakes).as_deref(), *bounds) {
                 Ok(page) => others.push(page),
                 Err(error) => return self.note(&format!("Açılamadı: {error}"), 7),
             }
@@ -964,7 +1071,7 @@ impl Desk {
                 id: t.id,
                 awake: t.page.is_some(),
                 active: t.id == self.active,
-                busy: t.dirty || t.keep_awake || self.is_downloading(t.id) || t.page.as_ref().is_some_and(|p| p.view.is_devtools_open() || p.is_playing()),
+                busy: self.is_busy(t),
                 last_used: t.last_used,
             })
             .collect();
@@ -1249,6 +1356,10 @@ impl Desk {
             Event::DepotChanged(id) if id == self.active && self.drawer == "depo" => self.read_depot(),
             Event::DepotChanged(_) => {}
             Event::ShowDrawer => self.send_drawer(),
+            Event::Wake(id) => {
+                self.wake(id);
+                self.place();
+            }
             Event::CookiesCleared(id) => self.clear_storage(id),
             Event::Capture(id, size) => self.capture(id, &size),
             Event::CaptureReady(id) => self.capture_now(id, (0.0, 0.0)),
@@ -1426,6 +1537,14 @@ impl Desk {
                 self.place();
             }
             "git" => self.submit(&text(1)),
+            "kimlik-yaz" => {
+                let mut new = self.identity.clone();
+                let known = if text(1) == "dil" { new.set_language(&text(2)) } else { new.set_zone(&text(2)) };
+                match known {
+                    true => self.set_identity(new, false),
+                    false => self.note(&format!("Tanınmadı: {}", text(2)), 5),
+                }
+            }
             "yaz" => self.typed(&text(1)),
             "tus" => {
                 if let Some(action) = keys::action(flag(1), flag(2), flag(3), &text(4)) {
@@ -2039,6 +2158,8 @@ impl Desk {
             "ileri" => {
                 let _ = self.current_page().map(|p| p.view.go_forward());
             }
+            // Kimlik değiştiğinde içinde yazı olan sekme yerinde kalmıştı
+            "yenile" | "yenile-tam" if self.current().is_some_and(|t| t.page.is_some() && t.identity_turn != self.identity_turn) => self.rebuild(self.active),
             "yenile" | "yenile-tam" => match self.current() {
                 Some(Tab { page: Some(page), .. }) => {
                     let others = self.compare.iter().flat_map(|c| &c.others);
@@ -2180,11 +2301,13 @@ impl Desk {
                 if let Some(tab) = self.tab(id) {
                     tab.mobile = !tab.mobile;
                     tab.width = if tab.mobile { 390.0 } else { 0.0 };
+                    tab.phone_width = false;
                     let on = tab.mobile;
                     self.rebuild(id);
                     self.tell(on, "Telefon gibi: 390 px, iPhone kimliği", "Masaüstü görünümü");
                 }
             }
+            "kimlik" => self.identity_command(argument),
             "renk" if argument.is_empty() => self.pick_color(),
             "yan-yana" if self.compare.is_some() => self.end_compare(),
             "yan-yana" => self.start_compare(),
@@ -2271,6 +2394,7 @@ impl Desk {
         let id = self.active;
         if let Some(tab) = self.tab(id) {
             tab.width = width;
+            tab.phone_width = false;
         }
         self.place();
         self.note(&if width == 0.0 { "Tam genişlik".to_string() } else { format!("{width} px") }, 3);
@@ -2461,6 +2585,7 @@ impl Desk {
             "yer_imi": self.bookmarks.iter().any(|b| b.url == tab.url),
             "gizli": self.private,
             "ayar": { "js": tab.js, "engelleyici": tab.blocker && self.settings.blocker, "mobil": tab.mobile, "gece": tab.night, "uyanik": tab.keep_awake },
+            "kimlik": self.identity.state(),
             "genislik": tab.width,
             "yakinlik": (tab.zoom * 100.0).round(),
             // Her sütun: genişlik, soldan uzaklık, ekrandaki en
@@ -2516,6 +2641,7 @@ impl Desk {
         json!({
             "surum": env!("CARGO_PKG_VERSION"),
             "motor": wry::webview_version().unwrap_or_default(),
+            "kimlik": self.identity.state(),
             "ram_mb": self.total_mb(),
             "surecler": self.ram.iter().map(|(name, kb)| json!([name, kb / 1024])).collect::<Vec<_>>(),
             "sekmeler": tabs,

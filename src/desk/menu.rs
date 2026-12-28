@@ -36,6 +36,8 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ("Ağ İzleyici", "ag", "Cmd+Shift+E"),
     ("Konsol", "konsol", "Cmd+Shift+J"),
     ("Çerezler ve Depolar", "depo", "Cmd+Shift+D"),
+    ("Kimlik…", "kimlik", "Cmd+Shift+U"),
+    ("Yeni Kimlik", "kimlik yeni", ""),
     ("Renk Seçici", "renk", ""),
     ("RAM Dökümü", "ram", "Cmd+Alt+M"),
     ("Geliştirici Araçları", "gelistirici", "Cmd+Alt+I"),

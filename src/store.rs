@@ -314,6 +314,11 @@ impl Paths {
     pub fn saved_requests(&self) -> PathBuf {
         self.data.join("istekler.json")
     }
+    /// Sitelerin gördüğü cihaz, dil ve saat dilimi
+    #[cfg(not(gtk))]
+    pub fn identity(&self) -> PathBuf {
+        self.data.join("kimlik.json")
+    }
     #[cfg(not(gtk))]
     pub fn variables(&self) -> PathBuf {
         self.data.join("degiskenler.txt")

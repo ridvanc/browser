@@ -30,6 +30,10 @@ RAM
   >resim          Bu sekmede resimleri aç/kapat
 
 GELİŞTİRME
+  >kimlik         Sitelerin gördüğü cihaz, parmak izi, dil ve saat dilimi (Ctrl+Shift+U)
+  >kimlik yeni    Tek komutla yeni parmak izi     (>kimlik gercek geri döner)
+  >kimlik iphone  windows, mac, linux, iphone ya da android gibi görün
+  >kimlik dil ja-JP     Tarayıcının dili     (>kimlik saat Asia/Tokyo saat dilimi)
   >mobil          390 px genişlik ve iPhone kimliği
   >yan-yana       Aynı sayfa telefon, tablet ve masaüstü genişliğinde
   >genislik 768   Sayfayı bu genişliğe al (0 = tam)

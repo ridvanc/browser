@@ -206,6 +206,11 @@ details pre { max-height: 180px; margin-top: 6px; }
 #panel-ram { padding: 0 9px; } #panel-ram .toplam { font-size: 30px; font-weight: 600; letter-spacing: -.02em; }
 .surec { position: relative; display: flex; justify-content: space-between; padding: 7px 0 8px; } .surec i { position: absolute; left: 0; bottom: 2px; height: 3px; border-radius: 2px; background: var(--vurgu); opacity: .7; }
 #panel-ram p { color: var(--soluk); margin: 12px 0; }
+/* Kimlik */
+#panel-kimlik { padding: 2px 9px 9px; display: flex; flex-direction: column; gap: 12px; } #panel-kimlik small { display: block; color: var(--soluk); font-size: 12px; } #panel-kimlik p { margin: 0; color: var(--soluk); }
+.kimlik-kart { display: flex; align-items: center; gap: 11px; } .kimlik-kart > div { flex: 1; min-width: 0; } .kimlik-kart div > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .kimlik-kart b { display: flex; justify-content: space-between; font-weight: 600; } .kimlik-kart .simge { flex: none; width: 34px; height: 34px; color: var(--soluk); } .kimlik-kart.acik .simge { color: var(--vurgu); } .kimlik-kart code { font: 600 12.5px/1.6 var(--sabit); color: var(--vurgu); }
+.cihazlar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .cihazlar button { padding: 7px 4px; border: 1px solid var(--ince); text-align: center; } .cihazlar b { display: block; font-weight: 500; } .cihazlar .secili { border-color: var(--vurgu); background: var(--hafif); }
+.kimlik-satir { display: flex; align-items: center; gap: 12px; } .kimlik-satir > span { flex: 1; min-width: 0; } .kimlik-satir select { flex: none; width: 168px; }
 /* Şifreler */
 #panel-sifre { padding: 2px 9px 9px; } #panel-sifre h2 { margin: 14px 0 4px; } #sifre-suz { width: 100%; } #sifre-ust:not(:empty) { margin-bottom: 14px; }
 #panel-sifre p { margin: 10px 0; color: var(--soluk); overflow-wrap: anywhere; } #panel-sifre p.kotu { color: var(--kotu); } #panel-sifre p.sonuc { color: var(--yazi); }
@@ -299,6 +304,7 @@ details pre { max-height: 180px; margin-top: 6px; }
 #cubuk button { min-height: 22px; height: 22px; padding: 0 8px; border-radius: 6px; color: var(--soluk); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 #cubuk button:hover { color: var(--yazi); }
 #cubuk button.secili { background: var(--hafif); color: var(--vurgu); }
+#cubuk button.degisik { color: var(--vurgu); }
 #cubuk svg { width: 14px; height: 14px; }
 #cubuk .kapali { color: var(--orta); } #cubuk .kapali svg { opacity: .8; }
 #cubuk #ileti button, #bildirim button { margin-left: 8px; color: var(--vurgu); }

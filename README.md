@@ -87,6 +87,7 @@ macOS'te `Ctrl` yerine `⌘` kullanılır; RAM dökümü `⌥⌘M`, geliştirici
 | **Konsol** (Windows ve macOS): sayfanın yazdıkları, hatalar, yüklenemeyen dosyalar; altındaki satırda sayfada JavaScript çalıştırma, `await` dahil | `Ctrl+Shift+J`, `>konsol document.title` |
 | **Çerezler, localStorage, sessionStorage** (Windows ve macOS): gör, süz, değiştir, ekle, sil | `Ctrl+Shift+D`, `>cerez ad=değer`, `>yerel ad=değer` |
 | **Sahte yanıt** (Windows ve macOS): seçtiğin `fetch` ya da `XMLHttpRequest` isteğine sunucuya gitmeden kendi yanıtını, durum kodunu ve gecikmeni döndür | Ağ izleyicide **Sahte yanıt ver**, `>sahte /api/urun* {"ad": "x"}` |
+| **Kimlik değiştirme** (Windows ve macOS): sitelerin gördüğü cihaz, parmak izi, dil ve saat dilimi, tek tıkla | alttaki **Kimlik**, `Ctrl+Shift+U`, `>kimlik yeni` |
 | **Genişlikler yan yana** (Windows ve macOS): aynı sayfa 390, 768 ve 1280 px'te. Ek iki görünüm yalnızca açıkken RAM kullanır | alttaki **Yan yana**, `>yan-yana` |
 | **cURL'den istek**: adres çubuğuna yapıştırılan `curl …` burada açılır, arama motoruna gitmez | yapıştır, `Enter` |
 | **Yerel sunucu açma**: çalışanlar başlangıç ekranında listelenir | `:3000` |
@@ -155,6 +156,27 @@ Sonuç panoya da kopyalanır.
 | Sınırları değiştirme | `>ayarlar` |
 
 ![Sekmeler solda](docs/yan-sekmeler.png)
+
+## Kimlik
+
+Windows ve macOS sürümünde. Alttaki **Kimlik** düğmesine bas, **Yeni kimlik** de: siteler başka bir bilgisayar görür. Aynı düğmeye yine basınca yine değişir, **Gerçek** her şeyi geri alır. Kapalıyken sayfaya hiçbir şey eklenmez.
+
+![Kimlik paneli](docs/kimlik.png)
+
+| Ne değişir | Nasıl |
+|---|---|
+| Cihaz ve tarayıcı adı, ekran boyu, çekirdek sayısı, bellek, ekran kartı | birbirine uyan değerler seçilir: Windows, Mac, Linux, iPhone, Android |
+| Çizim, WebGL ve ses izi | sayfanın geri okuduğu değerler gözle ve kulakla fark edilmeyecek kadar oynatılır. Aynı kimlik aynı sitede hep aynı izi verir, başka sitede başkasını |
+| Dil ve saat dilimi | ayrıca seçilir. Çok dilli siteleri ve tarihleri denemek için cihazı değiştirmeden de kullanılır |
+
+Kimlik bütün sekmelerde geçerlidir. Açık sayfa hemen yenilenir, öteki sekmeler uyur ve seçilince yeni kimlikle gelir. İçinde yazı, ses ya da indirme olan sekmeye dokunulmaz. Panelden, Tüy her açıldığında kimliğin değişmesini ve **Yeni kimlik** deyince çerezlerin de silinmesini seçebilirsin.
+
+Neyi değiştirmez:
+
+- **IP adresin aynı kalır.** Çerezleri silmezsen giriş yaptığın site seni yine tanır.
+- Seni görünmez yapmaz. Yazı tipleri ve motorun davranışı gerçektir; dikkatli bir site kimliğin değiştirildiğini anlayabilir, ek doğrulama isteyebilir. En inandırıcısı kendi sistemine benzeyendir (Windows'ta Windows, Mac'te Mac); **Yeni kimlik** ilk basışta onu seçer.
+- Sayfanın arka plan işçileri (web worker) ve ayrı açılan küçük giriş pencereleri ekran kartı, çekirdek ve saat dilimi gibi bilgilerin gerçeğini görebilir.
+- macOS'te sunucuya giden `Accept-Language` başlığı sistemin dilinde kalır. Windows'ta değişir, başka sitelerden gömülen çerçeveler dışında.
 
 ## Şifreler
 
