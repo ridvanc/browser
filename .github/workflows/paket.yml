@@ -10,7 +10,7 @@ on:
         type: boolean
         default: true
       sistem:
-        description: Yalnızca birini denemek için (biri atlanırsa yayın yapılmaz)
+        description: Yalnızca biri için (windows seçilirse yayına macOS paketi konmaz; macos tek başına yayınlanmaz)
         type: choice
         options: [ikisi, windows, macos]
         default: ikisi
@@ -104,7 +104,9 @@ jobs:
         with: { name: goruntu-macos, path: goruntu, retention-days: 7 }
 
   yayin:
-    if: startsWith(github.ref, 'refs/tags/v') || (inputs.yayinla && github.ref == 'refs/heads/main')
+    if: >-
+      !cancelled() && needs.windows.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped')
+      && (startsWith(github.ref, 'refs/tags/v') || (inputs.yayinla && github.ref == 'refs/heads/main'))
     needs: [windows, macos]
     runs-on: ubuntu-latest
     permissions:
@@ -120,7 +122,7 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             surum=$GITHUB_REF_NAME
           else
-            surum=$(ls cikti | sed -n 's/^Tuy-\(.*\)-macos\.dmg$/v\1/p')
+            surum=$(ls cikti | sed -n 's/^Tuy-\(.*\)-windows-x64\.zip$/v\1/p')
           fi
           cat > notlar.md <<'SON'
           | Sistem | Dosya |
@@ -132,6 +134,7 @@ jobs:
           - **Windows:** *Ek bilgi > Yine de çalıştır*
           - **macOS:** açmayı bir kez dene, sonra *Sistem Ayarları > Gizlilik ve Güvenlik > Yine de Aç*
           SON
+          ls cikti/*.dmg > /dev/null 2>&1 || sed -i '/macOS/d' notlar.md
           if ! gh release view "$surum" > /dev/null 2>&1; then
             gh release create "$surum" cikti/* --target "$GITHUB_SHA" --title "Tüy $surum" --notes-file notlar.md
           elif [ "$GITHUB_REF_TYPE" = tag ]; then

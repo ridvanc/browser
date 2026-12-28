@@ -44,7 +44,7 @@ Penceredeki MB sayısı toplam RAM'i gösterir (Windows ve macOS'te sağ altta, 
 
 ### Windows ve macOS
 
-Paketler deponun [Releases](https://github.com/ridvanc/browser/releases) sayfasındadır. Yeni yayın için `Cargo.toml` içindeki sürümü artır, sonra **Actions > Paket > Run workflow** de: iki sistemde derler, dener ve sayfaya koyar.
+Paketler deponun [Releases](https://github.com/ridvanc/browser/releases) sayfasındadır. Yeni yayın için `Cargo.toml` içindeki sürümü artır, sonra **Actions > Paket > Run workflow** de: iki sistemde derler, dener ve sayfaya koyar. *sistem* olarak `windows` seçilirse yalnızca Windows paketi yayınlanır.
 
 | Sistem | Dosya | Gereken |
 |---|---|---|
