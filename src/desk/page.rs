@@ -595,35 +595,39 @@ pub mod win {
     pub fn ask_processes(view: &WebView, proxy: &EventLoopProxy<Event>) {
         use system::{Known, Owner};
         if std::env::var("TUY_KAPAT").is_ok_and(|v| v.contains("surec")) { return; }
+        let kapat = std::env::var("TUY_KAPAT").unwrap_or_default();
+        static ILK: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        if kapat.contains("gec") && ILK.get_or_init(std::time::Instant::now).elapsed().as_secs() < 5 { return; }
+        let cercevesiz = kapat.contains("sade");
         eprintln!("surec");
         let Ok(environment) = view.environment().cast::<ICoreWebView2Environment13>() else { return };
-        let post = proxy.clone();
-        let read = |list: ICoreWebView2ProcessExtendedInfoCollection| -> windows::core::Result<Vec<Known>> {
+        eprintln!("env13"); let post = proxy.clone();
+        let read = move |list: ICoreWebView2ProcessExtendedInfoCollection| -> windows::core::Result<Vec<Known>> {
             let (mut all, mut count) = (Vec::new(), 0u32);
             unsafe {
-                list.Count(&mut count)?;
+                eprintln!("liste"); list.Count(&mut count)?; eprintln!("adet {count}");
                 for i in 0..count {
-                    let info = list.GetValueAtIndex(i)?;
+                    let info = list.GetValueAtIndex(i)?; eprintln!("oge {i}");
                     let process = info.ProcessInfo()?;
                     let (mut pid, mut kind) = (0i32, COREWEBVIEW2_PROCESS_KIND::default());
                     process.ProcessId(&mut pid)?;
-                    process.Kind(&mut kind)?;
+                    process.Kind(&mut kind)?; eprintln!("pid {pid} tur {}", kind.0);
                     let owner = match kind {
                         COREWEBVIEW2_PROCESS_KIND_RENDERER => None,
                         COREWEBVIEW2_PROCESS_KIND_GPU => Some(Owner::Drawing),
                         COREWEBVIEW2_PROCESS_KIND_UTILITY => Some(Owner::Network),
                         _ => Some(Owner::Engine),
                     };
-                    let mut frames = Vec::new();
-                    let each = info.AssociatedFrameInfos()?.GetIterator()?;
+                    let mut frames = Vec::new(); if cercevesiz { all.push(Known { pid: pid as u32, owner, frames }); continue; }
+                    let cerceveler = info.AssociatedFrameInfos(); eprintln!("cerceveler {:?}", cerceveler.as_ref().err()); let each = cerceveler?.GetIterator()?; eprintln!("gezgin");
                     let mut more = windows::core::BOOL::default();
                     each.HasCurrent(&mut more)?;
                     while more.as_bool() {
-                        let frame = each.GetCurrent()?;
+                        let frame = each.GetCurrent()?; eprintln!("cerceve");
                         let mut source = PWSTR::null();
-                        frame.Source(&mut source)?;
+                        frame.Source(&mut source)?; eprintln!("kaynak {}", source.is_null());
                         let inside = frame.cast::<ICoreWebView2FrameInfo2>().is_ok_and(|frame| frame.ParentFrameInfo().is_ok());
-                        frames.push((!inside, take_pwstr(source)));
+                        eprintln!("ic {inside}"); frames.push((!inside, take_pwstr(source)));
                         each.MoveNext(&mut more)?;
                     }
                     all.push(Known { pid: pid as u32, owner, frames });
@@ -631,13 +635,13 @@ pub mod win {
             }
             Ok(all)
         };
-        let handler = GetProcessExtendedInfosCompletedHandler::create(Box::new(move |result, list| {
+        let handler = GetProcessExtendedInfosCompletedHandler::create(Box::new(move |result, list| { eprintln!("yanit {result:?} {}", list.is_some());
             if let (Ok(()), Some(Ok(all))) = (result, list.map(read)) {
                 let _ = post.send_event(Event::Processes(all));
             }
             Ok(())
         }));
-        let _ = unsafe { environment.GetProcessExtendedInfos(&handler) };
+        let sonuc = unsafe { environment.GetProcessExtendedInfos(&handler) }; eprintln!("cagrildi {sonuc:?}");
     }
 
     pub fn is_playing(view: &WebView) -> bool {
