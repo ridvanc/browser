@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       video:
-        description: 1080p60 video oynatıp düşen kareleri, işlemciyi ve RAM'i ölç (yalnızca Windows, yaklaşık 3 dakika ekler)
+        description: 1080p60 ve 4K60 video oynatıp düşen kareleri, işlemciyi ve RAM'i ölç (yalnızca Windows, yaklaşık 3 dakika ekler)
         type: boolean
         default: false
       resim:
