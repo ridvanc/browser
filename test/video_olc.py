@@ -19,6 +19,7 @@ HEPSI = {  # ad: (ekran_karti ayarı, motora ek değişkenler, videonun yüksekl
     "kart-4k": ("evet", "", 2160),
 }
 SURE = 10
+BOY = (2560, 1440)
 
 SAYFA = """<!doctype html><meta charset=utf-8><title>Video</title><body style="margin:0;background:#336699"><video muted playsinline style="display:block;width:calc(100% - 80px);margin:40px"></video><script>
 (async () => {
@@ -52,7 +53,7 @@ for boy in sorted({HEPSI[ad][2] for ad in DENENECEK}):
                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p", "-movflags", "+faststart", video(boy)], check=True)
     print("video:", boy, os.path.getsize(video(boy)) // 1048576, "MB", flush=True)
 
-olay = {"basla": threading.Event(), "bitti": threading.Event(), "sonuc": None}
+olay = {"acildi": threading.Event(), "basla": threading.Event(), "bitti": threading.Event(), "sonuc": None}
 
 
 class Sunucu(http.server.BaseHTTPRequestHandler):
@@ -64,6 +65,8 @@ class Sunucu(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(govde)))
         self.end_headers()
         self.wfile.write(govde)
+        if film:
+            olay["acildi"].set()
 
     def do_POST(self):
         govde = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -88,13 +91,49 @@ def surecler(kok):
         return []
 
 
+def sure(surec):
+    """Sürecin harcadığı işlemci süresi. Windows'un kendi sayacı saat vuruşunda bakar, ekranı vuruşla çizen süreci hep boşta görür; döngüler ise eksiksizdir."""
+    if not WINDOWS:
+        return sum(surec.cpu_times()[:2])
+    from ctypes import byref, c_ulonglong, c_void_p, windll
+    windll.kernel32.OpenProcess.restype = c_void_p
+    tutamak, dongu = c_void_p(windll.kernel32.OpenProcess(0x1000, False, surec.pid)), c_ulonglong()
+    windll.kernel32.QueryProcessCycleTime(tutamak, byref(dongu))
+    windll.kernel32.CloseHandle(tutamak)
+    return dongu.value / HIZ
+
+
+HIZ = 1
+if WINDOWS:  # tek çekirdeğin saniyedeki döngüsü
+    ilk, an = sure(psutil.Process()), time.perf_counter()
+    while time.perf_counter() - an < 1:
+        pass
+    HIZ = (sure(psutil.Process()) - ilk) / (time.perf_counter() - an)
+
+
+def buyut(kok):
+    """Pencereyi ekrana sığmasa da bu boya getirir: çizim yükü pencerenin boyuna bağlı, deneme makinesinin ekranı ise küçük."""
+    from ctypes import WINFUNCTYPE, byref, c_bool, c_ulong, c_void_p, windll
+    user = windll.user32
+
+    @WINFUNCTYPE(c_bool, c_void_p, c_void_p)
+    def bak(pencere, _):
+        kimin = c_ulong()
+        user.GetWindowThreadProcessId(c_void_p(pencere), byref(kimin))
+        if kimin.value == kok.pid and user.IsWindowVisible(c_void_p(pencere)):
+            user.SetWindowPos(c_void_p(pencere), None, 0, 0, *BOY, 0x404)  # sığmayan boyu düzelten iletiyi yollama
+        return True
+
+    user.EnumWindows(bak, None)
+
+
 def islemci(kok):
     """Sürecin türü ve harcadığı işlemci süresi."""
     hepsi = {}
     for s in surecler(kok):
         try:
             tur = re.findall(r"--(?:type|utility-sub-type)=(\S+)", " ".join(s.cmdline()))
-            hepsi[s.pid] = (tur[-1].split(".")[0] if tur else s.name(), sum(s.cpu_times()[:2]))
+            hepsi[s.pid] = (tur[-1].split(".")[0] if tur else s.name(), sure(s))
         except psutil.Error:
             pass
     return hepsi
@@ -138,13 +177,16 @@ for ad in DENENECEK:
     ayar = os.path.join(ev, "r" if WINDOWS else "c", "Tuy" if WINDOWS else "tuy")
     os.makedirs(ayar)
     open(os.path.join(ayar, "ayarlar.conf"), "w", encoding="utf-8").write(f"ekran_karti = {kart}\n")
-    olay["basla"].clear(), olay["bitti"].clear()
+    for ne in ("acildi", "basla", "bitti"):
+        olay[ne].clear()
     surec = psutil.Popen([TUY, f"http://127.0.0.1:{sunucu.server_port}/{boy}"], env=ortam, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if WINDOWS and olay["acildi"].wait(40):
+        buyut(surec)
     if olay["basla"].wait(40):
         once, an = islemci(surec), time.time()
         olay["bitti"].wait(SURE + 20)
         gecen, simdi = time.time() - an, islemci(surec)
-        yuk = sorted(((round(100 * (sure - once.get(pid, (0, 0))[1]) / gecen), tur) for pid, (tur, sure) in simdi.items()), reverse=True)
+        yuk = sorted(((round(100 * (harcanan - once.get(pid, (0, 0))[1]) / gecen), tur) for pid, (tur, harcanan) in simdi.items()), reverse=True)
         print(f"VIDEO {ad:<9} işlemci %{sum(y for y, _ in yuk)} (tek çekirdeğe göre; {', '.join(f'{t} {y}' for y, t in yuk if y)}; kapanan süreç {len(once.keys() - simdi.keys())}), RAM özel/ayrılan {bellek(surec)} MB, {json.dumps(olay['sonuc'], ensure_ascii=False)}", flush=True)
         if WINDOWS:
             print("      köşe, kenar, iç:", koseler(ortam), flush=True)
