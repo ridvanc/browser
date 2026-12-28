@@ -28,7 +28,7 @@ Altı sekme: Node.js belgeleri, PyPI, crates.io, pub.dev, hex.pm, Packagist. Tek
 | 6 sekme | 233-246 MB | 504-507 MB | 196-212 MB | 534-548 MB |
 | 6 sekme, `>uyut` sonrası | 153-156 MB | - | 125-131 MB | - |
 
-Windows sütunu ayrılan bellektir (commit), macOS sütunu Etkinlik Monitörü'ndeki "Bellek" değeridir. Ölçüm türleri farklı olduğu için sistemleri birbiriyle değil, her sistemde Tüy'ü Chrome ile karşılaştır. Windows'ta Tüy'ün kendi göstergesi daha küçük bir sayı gösterir: o, Görev Yöneticisi'ndeki "Bellek" gibi yalnızca o an RAM'de duran kısmı sayar. Kendi makinende ölçmek için: `python test/ram_olc.py <tuy programı>`
+Windows sütunu ayrılan bellektir (commit), macOS sütunu Etkinlik Monitörü'ndeki "Bellek" değeridir. Ölçüm türleri farklı olduğu için sistemleri birbiriyle değil, her sistemde Tüy'ü Chrome ile karşılaştır. Windows'ta Tüy'ün kendi göstergesi daha küçük bir sayı gösterir: o, Görev Yöneticisi'ndeki "Bellek" gibi yalnızca o an RAM'de duran kısmı sayar. O makinelerde ekran kartı yok; kartı olan Windows'ta Tüy de Chrome da bundan fazla harcar. Kendi makinende ölçmek için: `python test/ram_olc.py <tuy programı>`
 
 Fark şuradan geliyor:
 
