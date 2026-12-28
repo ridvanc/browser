@@ -35,7 +35,7 @@ Fark şuradan geliyor:
 - **Sekmeler uyur.** En fazla 3 sekme bellekte durur, 5 dakika bakılmayan da uyur. Tıklayınca sayfa yeniden yüklenir ve kaldığın satırdan açılır. Yarım kalmış form, ses çalan sekme ve geliştirici araçları açık sekme uyutulmaz.
 - **Boş sekme sayfa açmaz.** Başlangıç ekranı ve API istemcisi Tüy'ün kendi arayüzüdür; Linux'ta hiç web süreci başlatmaz.
 - **Arka planda açılan bağlantı**, sekmesine tıklayana kadar yüklenmez.
-- **GPU yolu kapalıdır.** WebGL ve akıcı animasyon gerekiyorsa ayarlarda `gpu = evet` yap. Linux'ta denediğim basit sayfada toplamı 165 MB'tan 349 MB'a çıkardı.
+- **Linux'ta GPU yolu kapalıdır.** WebGL ve akıcı animasyon gerekiyorsa ayarlarda `gpu = evet` yap. Denediğim basit sayfada toplamı 165 MB'tan 349 MB'a çıkardı. Windows'ta ise açıktır, çünkü kapalıyken videolar kasar; RAM senin için daha önemliyse **Ayarlar > Ekran kartını kullan** ile kapatabilirsin.
 - **Geliştirici panelleri kapalıyken yer kaplamaz.** Ağ izleyici ve konsol yalnızca açıkken kayıt tutar (en fazla 1000 istek, 500 satır); kapatınca kayıtlar silinir.
 
 Penceredeki MB sayısı toplam RAM'i gösterir (Windows ve macOS'te sağ altta, Linux'ta sağ üstte). Tıklayınca dökümü açılır.

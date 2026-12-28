@@ -1602,7 +1602,7 @@ function ayarlariCiz() {
       sayi("bosta_uyut_dakika", "Kaç dakika bakılmayan sekme uyusun", "0: süreye bakılmaz"),
       sayi("ram_siniri_mb", "Toplam bellek sınırı (MB)", "Aşılınca en eski sekmeden başlanarak uyutulur. 0: sınır yok"),
       ac("arka_planda_yukle", "Arka planda açılan sekme hemen yüklensin", "Kapalıyken seçilene kadar bellek kullanmaz"),
-      ac("gpu", "Ekran kartını kullan", "Video ve WebGL için hızlıdır, belleği artırır. Yeniden başlatınca geçerli olur")),
+      ...(sistem === "windows" ? [ac("ekran_karti", "Ekran kartını kullan", "Kapatınca bellek azalır ama videolar kasabilir. Yeniden başlatınca geçerli olur")] : [])),
     ...bolum("Gizlilik",
       ac("engelleyici", "Reklam ve izleyici engelleyici", ""),
       satir("Tarama verileri", "Geçmiş, çerezler ve önbellek", islem("Sil…", "tarama-sil")),

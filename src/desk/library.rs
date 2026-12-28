@@ -25,7 +25,7 @@ const BAR: usize = 60;
 
 /// Arayüzden değiştirilebilen ayarlar
 const SETTINGS: &[&str] = &[
-    "uyanik_sekme_siniri", "bosta_uyut_dakika", "ram_siniri_mb", "arka_planda_yukle", "gpu", "engelleyici", "oturumu_geri_yukle", "koyu_tema",
+    "uyanik_sekme_siniri", "bosta_uyut_dakika", "ram_siniri_mb", "arka_planda_yukle", "ekran_karti", "engelleyici", "oturumu_geri_yukle", "koyu_tema",
     "yan_sekmeler", "yer_imi_cubugu", "arama_onerileri", "ara", "arayuz_rengi",
 ];
 
@@ -586,7 +586,7 @@ impl Desk {
             "ayarlar",
             &json!({
                 "ara": search, "motorlar": engines, "arama_onerileri": s.hints, "oturumu_geri_yukle": s.restore_session, "koyu_tema": s.dark, "arayuz_rengi": s.color,
-                "yer_imi_cubugu": s.bookmark_bar, "yan_sekmeler": s.side_tabs, "engelleyici": s.blocker, "gpu": s.gpu, "arka_planda_yukle": s.load_in_background,
+                "yer_imi_cubugu": s.bookmark_bar, "yan_sekmeler": s.side_tabs, "engelleyici": s.blocker, "ekran_karti": s.card, "arka_planda_yukle": s.load_in_background,
                 "uyanik_sekme_siniri": s.limits.max_awake, "bosta_uyut_dakika": s.limits.idle_secs / 60, "ram_siniri_mb": s.limits.ram_mb,
                 "surum": env!("CARGO_PKG_VERSION"), "motor": wry::webview_version().unwrap_or_default(),
             }),
@@ -646,7 +646,7 @@ impl Desk {
             }
             self.note(if blocker { "Engelleyici açık. Açık sekmelerde yenileyince geçerli olur" } else { "Engelleyici kapalı" }, 5);
         }
-        if old.gpu != self.settings.gpu {
+        if old.card != self.settings.card {
             self.note("Tüy'ü yeniden başlatınca geçerli olur", 5);
         }
     }

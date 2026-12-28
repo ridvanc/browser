@@ -15,7 +15,11 @@ pub struct Settings {
     pub page_mb: u32,
     pub load_in_background: bool,
     pub blocker: bool,
+    /// Linux'ta ekran kartıyla çizim
     pub gpu: bool,
+    /// Windows'ta ekran kartıyla çizim. Anahtarı ayrıdır: eski ayar dosyalarında `gpu = hayir` hazır yazılıydı
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub card: bool,
     pub sandbox: bool,
     pub restore_session: bool,
     pub dark: bool,
@@ -39,6 +43,7 @@ pub fn parse_settings(text: &str) -> Settings {
         load_in_background: false,
         blocker: true,
         gpu: false,
+        card: true,
         sandbox: true,
         restore_session: true,
         dark: true,
@@ -75,6 +80,7 @@ pub fn parse_settings(text: &str) -> Settings {
             ("arka_planda_yukle", _) => s.load_in_background = yes,
             ("engelleyici", _) => s.blocker = yes,
             ("gpu", _) => s.gpu = yes,
+            ("ekran_karti", _) => s.card = yes,
             ("korumali_alan", _) => s.sandbox = yes,
             ("oturumu_geri_yukle", _) => s.restore_session = yes,
             ("koyu_tema", _) => s.dark = yes,
@@ -376,6 +382,7 @@ mod tests {
         assert_eq!(from_file.load_in_background, built_in.load_in_background);
         assert_eq!(from_file.blocker, built_in.blocker);
         assert_eq!(from_file.gpu, built_in.gpu);
+        assert_eq!(from_file.card, built_in.card);
         assert_eq!(from_file.sandbox, built_in.sandbox);
         assert_eq!(from_file.restore_session, built_in.restore_session);
         assert_eq!(from_file.dark, built_in.dark);
@@ -392,6 +399,9 @@ mod tests {
         assert_eq!(s.limits.max_awake, 1);
         assert_eq!(s.page_mb, 100);
         assert!(s.gpu);
+        // Eski sürümün dosyasındaki hazır satır Windows'ta videoyu işlemciye bırakmasın
+        assert!(parse_settings("gpu = hayir").card);
+        assert!(!parse_settings("ekran_karti = hayir").card);
         assert_eq!(s.limits.ram_mb, 700);
         assert_eq!(s.searches, vec![("x".to_string(), "https://x/%s".to_string())]);
     }

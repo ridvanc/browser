@@ -535,7 +535,7 @@ impl Desk {
         let mut host = Host {
             context: WebContext::new(Some(paths.data.join("web"))),
             private,
-            gpu: settings.gpu,
+            card: settings.card,
             dark: settings.dark,
             domains: Rc::new(if settings.blocker { domains } else { Vec::new() }),
             #[cfg(target_os = "linux")]

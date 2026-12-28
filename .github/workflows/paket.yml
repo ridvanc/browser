@@ -18,6 +18,10 @@ on:
         description: RAM'i Chrome ile karşılaştır (sistem başına yaklaşık 3 dakika ekler)
         type: boolean
         default: false
+      video:
+        description: 1080p60 video oynatıp düşen kareleri, işlemciyi ve RAM'i ölç (yalnızca Windows, yaklaşık 3 dakika ekler)
+        type: boolean
+        default: false
       resim:
         description: Denemenin ekran görüntülerini günlüğe de yaz (dosya deposuna erişilemeyen yerden bakmak için)
         type: boolean
@@ -60,6 +64,8 @@ jobs:
         run: python test/uctan_uca.py build/tuy.exe goruntu
       - if: inputs.ram
         run: python test/ram_olc.py build/tuy.exe
+      - if: inputs.video && !cancelled()
+        run: pip install --quiet imageio-ffmpeg psutil && python test/video_olc.py build/tuy.exe
       - name: Kurulum dosyası
         run: |
           surum=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)

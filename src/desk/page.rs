@@ -38,7 +38,7 @@ pub struct Page {
 pub struct Host {
     pub context: WebContext,
     pub private: bool,
-    pub gpu: bool,
+    pub card: bool,
     pub dark: bool,
     pub domains: Rc<Vec<String>>,
     #[cfg(target_os = "linux")]
@@ -55,7 +55,7 @@ impl Host {
             use wry::WebViewBuilderExtWindows;
             // Sayfaların "prefers-color-scheme" tercihi Windows'a değil bizim temamıza uysun
             let theme = if self.dark { wry::Theme::Dark } else { wry::Theme::Light };
-            builder.with_theme(theme).with_browser_accelerator_keys(false).with_additional_browser_args(win::arguments(self.gpu))
+            builder.with_theme(theme).with_browser_accelerator_keys(false).with_additional_browser_args(win::arguments(self.card))
         };
         builder
     }
@@ -429,10 +429,10 @@ pub mod win {
         let _ = unsafe { view.webview().Stop() };
     }
 
-    pub fn arguments(gpu: bool) -> String {
+    pub fn arguments(card: bool) -> String {
         // İlk satır wry'ın kendi varsayılanıdır
         let mut all = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_string();
-        if !gpu {
+        if !card {
             all.push_str(" --disable-gpu");
         }
         if let Ok(extra) = std::env::var("TUY_WEBVIEW2") {
