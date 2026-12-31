@@ -123,7 +123,8 @@ impl Host {
     fn folder_of(&self, user: u32) -> PathBuf {
         match user {
             0 => self.folder.clone(),
-            _ if cfg!(windows) => self.folder.join("EBWebView").join(profile(user)),
+            // Öneki WebView2 ekler
+            _ if cfg!(windows) => self.folder.join("EBWebView").join(format!("WV2Profile_{}", profile(user))),
             _ => self.folder.with_file_name(format!("web-{user}")),
         }
     }
@@ -141,7 +142,13 @@ impl Host {
         #[cfg(not(target_os = "macos"))]
         {
             let folder = self.folder_of(user);
-            std::thread::spawn(move || done(!folder.exists() || std::fs::remove_dir_all(&folder).is_ok()));
+            // Tüy kapanıp hemen açıldıysa eski motorun süreci dosyaları birkaç saniye daha tutar
+            std::thread::spawn(move || {
+                done((0..6).any(|round| {
+                    std::thread::sleep(std::time::Duration::from_secs(round));
+                    !folder.exists() || std::fs::remove_dir_all(&folder).is_ok()
+                }));
+            });
         }
     }
 

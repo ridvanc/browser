@@ -5,7 +5,7 @@
 Programı gerçek pencereyle açar, yerel bir sunucudaki sayfaları gezdirir ve `--durum` çıktısına bakar.
 Kendi ayarların etkilenmesin diye geçici bir ev klasöründe çalışır.
 """
-import base64, http.server, json, os, platform, subprocess, sys, tempfile, threading, time, ssl, shutil
+import base64, http.server, json, os, platform, re, subprocess, sys, tempfile, threading, time, ssl, shutil
 
 PROGRAM = os.path.abspath(sys.argv[1])
 RESIMLER = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else None
@@ -476,9 +476,11 @@ def yeniden_acilinca():
         tuy(f">sekme {sekmeler().index(ad) + 1}")
         bekle(f"kullanıcı: yeniden açılınca girişi duruyor, {giris}", lambda: kim() == (giris, ad) and not etkin()["yukleniyor"])
     if SISTEM != "Darwin":
-        klasor = os.path.join(veri, "web", "EBWebView", "kullanici-") if SISTEM == "Windows" else os.path.join(veri, "web-")
+        ust, on = (os.path.join(veri, "web", "EBWebView"), "WV2Profile_kullanici-") if SISTEM == "Windows" else (veri, "web-")
+        klasorler = lambda: [k for k in os.listdir(ust) if k.startswith("web-") or "kullanici-" in k]
         kayit = lambda: open(os.path.join(veri, "kullanicilar.tsv"), encoding="utf-8").read()
-        bekle("kullanıcı: silinenin klasörü de gidiyor", lambda: os.path.isdir(klasor + "2") and not os.path.exists(klasor + "3") and kayit() == "2\tYönetici\n", 10)
+        if not bekle("kullanıcı: silinenin klasörü de gidiyor", lambda: klasorler() == [on + "2"] and kayit() == "2\tYönetici\n", 20):
+            print("       klasörler:", sorted(os.listdir(ust)), "kayıt:", repr(kayit()))
     tuy(">kimlik cerez-sil")
     tuy(">kimlik yeni")
     for ad, _ in girisler:
@@ -490,12 +492,17 @@ def yeniden_acilinca():
     time.sleep(1)
 
 
+def motor_surecleri(kosul):
+    """Windows: bu denemenin WebView2 süreçlerinden komut satırı `kosul`a uyanlar."""
+    kod = (f"Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object {{ $_.CommandLine {kosul} -and "
+           f"$_.CommandLine -like '*{os.path.basename(ev)}*' }} | ForEach-Object {{ $_.ProcessId }}")
+    return [int(n) for n in subprocess.run(["powershell", "-NoProfile", "-Command", kod], capture_output=True, text=True).stdout.split()]
+
+
 def sayfa_surecleri():
     """Bu programın sayfa çizen süreçleri (arayüzünki dahil)."""
     if SISTEM == "Windows":
-        kod = ("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object { $_.CommandLine -like '*--type=renderer*' -and "
-               f"$_.CommandLine -like '*{os.path.basename(ev)}*' }} | ForEach-Object {{ $_.ProcessId }}")
-        return [int(n) for n in subprocess.run(["powershell", "-NoProfile", "-Command", kod], capture_output=True, text=True).stdout.split()]
+        return motor_surecleri("-like '*--type=renderer*'")
     ust, ad = {}, {}
     for n in filter(str.isdigit, os.listdir("/proc")):
         try:
@@ -536,6 +543,24 @@ def surecler_olunce():
         resim("26-cokme-sonrasi")
     tuy(">kapat")
     tuy(">kapat")
+
+
+def motor_olunce():
+    """Windows: WebView2'nin ana süreci ölünce Tüy bunu söyleyip kapanıyor, sekmeler sonraki açılışta duruyor."""
+    global surec
+    import ctypes
+    ileti = lambda: ctypes.windll.user32.FindWindowW("#32770", "Tüy")
+    dolu = [s["adres"] for s in durum()["sekmeler"] if s["adres"]]
+    olenler = motor_surecleri("-notlike '*--type=*'")
+    print("       öldürülen motor:", olenler)
+    for n in olenler:
+        os.kill(n, 9)
+    if bekle("motor ölünce program bunu söylüyor", lambda: olenler and ileti(), 10):
+        resim("27-motor-oldu")
+        ctypes.windll.user32.PostMessageW(ileti(), 0x10, 0, 0)  # WM_CLOSE
+    bekle("söyledikten sonra kapanıyor", lambda: surec.poll() == 1, 10)
+    surec = subprocess.Popen([PROGRAM], env=ortam, stdout=gunluk, stderr=gunluk)
+    bekle("motor öldükten sonra sekmeler duruyor", lambda: [s["adres"] for s in durum()["sekmeler"]] == dolu, 40)
 
 
 def acilan_sayfalar():
@@ -1013,6 +1038,8 @@ try:
     tuy(">ortam yerel")
     tuy(">istek giriş")
     bekle("kayıtlı istek: ortamın değişkeniyle gidiyor", lambda: durum()["yanit"].startswith("200 OK") and istekler[-1] == "/gonder")
+    # Sunucu yalnızca 127.0.0.1'de; Windows'ta "localhost" önce ::1 sayılır
+    bekle("API istemcisi yerel sunucuda beklemiyor", lambda: int(re.search(r"(\d+) ms", durum()["yanit"])[1]) < 1000, 1)
     resim("11-kayitli-istek")
     tuy(">yan")
     tuy(">yeni")
@@ -1093,6 +1120,8 @@ try:
         # Anahtar Zinciri bu sahte ev klasöründe henüz hiç denenmedi: hatası yayını durdurmasın, yalnızca görünsün
         print("".join(f"UYARI  {ad}\n" for ad, tamam in sonuclar[onceki:] if not tamam), end="")
         sonuclar[onceki:] = [s for s in sonuclar[onceki:] if s[1]]
+    if SISTEM == "Windows":
+        motor_olunce()
 finally:
     try:
         tuy(">cik")

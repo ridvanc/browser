@@ -1232,8 +1232,22 @@ function sekmeleriCiz() {
       if (!satirlar.includes(kutu) && kutu.parentNode !== $("ust")) $("sekmeler").parentNode === $("ust") ? $("sekmeler").before(kutu) : $("ust-bosluk").before(kutu);
     }
   });
+  etkiniGoster();
+}
+// Sığmayan sekmeler: etkin olan hep görünür, ötekilere tekerlekle gidilir. Yanına düğme gelince de şerit daralır
+let kaydirilan = 0; // şerit tekerlekle kaydırılırken etkin olan sekme: o değişene dek yerinde kalır
+function etkiniGoster() {
+  if (kaydirilan === durum?.etkin) return;
+  kaydirilan = 0;
   $("sekmeler").querySelector(".etkin")?.scrollIntoView({ block: "nearest" });
 }
+new ResizeObserver(etkiniGoster).observe($("sekmeler"));
+$("sekmeler").addEventListener("wheel", (event) => {
+  const kap = $("sekmeler");
+  if (kap.scrollWidth <= kap.clientWidth && kap.scrollHeight <= kap.clientHeight) return;
+  kaydirilan = durum.etkin;
+  if (!durum.yan) kap.scrollLeft += Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+}, { passive: true });
 // Sekme sürükleme: basılı sekme imleci izler, bırakınca yeni yeri bildirilir
 let tasima = null; // { id, x, y, etkin, suruklendi, yer }
 function sekmeYeri(sekmeler) {

@@ -48,16 +48,23 @@ fn exchange_within(request: &Request, secs: u64, limit: u64) -> Result<(u16, Str
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .disable_verification(local)
         .build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(secs)))
         .http_status_as_error(false)
         .allow_non_standard_methods(true)
         // Yerel adrese giden istek sertifika denetimsizdir: başka makineye yönlenirse izlenmez
         .max_redirects(if local { 0 } else { 10 })
         .max_redirects_will_error(false)
-        .tls_config(tls)
-        .build()
-        .into();
+        .tls_config(tls);
+    // "localhost" önce ::1 olarak denenir. Sunucu yalnızca 127.0.0.1'i dinliyorsa Windows bunu ancak iki saniyede bildirir
+    #[cfg(windows)]
+    let config = match address::port_of(&request.url) {
+        Some(port) if local && address::host_of(&request.url).ends_with("localhost") && super::system::only_ipv4(port) => {
+            config.ip_family(ureq::config::IpFamily::Ipv4Only)
+        }
+        _ => config,
+    };
+    let agent: ureq::Agent = config.build().into();
     let mut builder = ureq::http::Request::builder().method(request.method.as_str()).uri(address::sendable(&request.url));
     for (name, value) in curl::header_lines(&request.headers) {
         builder = builder.header(name, value);
@@ -106,6 +113,22 @@ mod tests {
     fn versions_compare_by_number() {
         assert!(is_newer("0.10.0", "0.9.1") && is_newer("1.0.0", "0.9.9"));
         assert!(!is_newer("0.2.0", "0.2.0") && !is_newer("0.1.9", "0.2.0"));
+    }
+
+    #[test]
+    fn localhost_answers_at_once() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 1024]).unwrap();
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").unwrap();
+        });
+        let started = Instant::now();
+        let answer = send(&Request { method: "GET".to_string(), url: format!("http://localhost:{port}/"), headers: String::new(), body: String::new() });
+        server.join().unwrap();
+        assert_eq!(answer["govde"], "ok");
+        assert!(started.elapsed() < Duration::from_millis(1500), "::1 beklendi: {:?}", started.elapsed());
     }
 
     #[test]

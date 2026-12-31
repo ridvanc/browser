@@ -201,6 +201,12 @@ pub fn is_listening(port: u16) -> bool {
     platform::is_listening(port)
 }
 
+/// Kapı yalnızca IPv4 adreslerde mi dinleniyor?
+#[cfg(windows)]
+pub fn only_ipv4(port: u16) -> bool {
+    platform::only_ipv4(port)
+}
+
 /// Yazılımcının başlattığı sunucular: (port, program). Sistem hizmetleri elenir.
 pub fn dev_servers() -> Vec<(u16, String)> {
     // Veritabanları ve benzerleri: tarayıcıda açılacak bir şey göstermezler
@@ -232,7 +238,13 @@ fn door(paths: &Paths) -> std::path::PathBuf {
 pub fn send(paths: &Paths, lines: &[String]) -> Option<String> {
     let text = store::load(&door(paths));
     let (port, token) = text.trim().split_once(' ')?;
-    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port.parse::<u16>().ok()?));
+    let port = port.parse::<u16>().ok()?;
+    // Bilgisayar Tüy açıkken kapatıldıysa dosya kalır. Windows kapalı kapıya bağlanmayı uzun uzun dener
+    #[cfg(windows)]
+    if !platform::is_listening(port) {
+        return None;
+    }
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(500)).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     stream.write_all(format!("{token}\n{}", lines.join("\n")).as_bytes()).ok()?;
@@ -363,8 +375,8 @@ mod platform {
         old.PrivateUsage as u64
     }
 
-    /// (port, süreç) çiftleri
-    fn ports() -> Vec<(u16, u32)> {
+    /// Dinlenen kapılar: (port, süreç, IPv4 mü)
+    fn ports() -> Vec<(u16, u32, bool)> {
         let mut found = Vec::new();
         for family in [AF_INET.0 as u32, AF_INET6.0 as u32] {
             let mut size = 0u32;
@@ -383,12 +395,12 @@ mod platform {
                     let table = table.cast::<MIB_TCPTABLE_OWNER_PID>();
                     let rows = std::slice::from_raw_parts((&raw const (*table).table).cast(), (*table).dwNumEntries as usize);
                     let rows: &[windows::Win32::NetworkManagement::IpHelper::MIB_TCPROW_OWNER_PID] = rows;
-                    found.extend(rows.iter().map(|r| (port(r.dwLocalPort), r.dwOwningPid)));
+                    found.extend(rows.iter().map(|r| (port(r.dwLocalPort), r.dwOwningPid, true)));
                 } else {
                     let table = table.cast::<MIB_TCP6TABLE_OWNER_PID>();
                     let rows = std::slice::from_raw_parts((&raw const (*table).table).cast(), (*table).dwNumEntries as usize);
                     let rows: &[windows::Win32::NetworkManagement::IpHelper::MIB_TCP6ROW_OWNER_PID] = rows;
-                    found.extend(rows.iter().map(|r| (port(r.dwLocalPort), r.dwOwningPid)));
+                    found.extend(rows.iter().map(|r| (port(r.dwLocalPort), r.dwOwningPid, false)));
                 }
             }
         }
@@ -396,7 +408,12 @@ mod platform {
     }
 
     pub fn is_listening(port: u16) -> bool {
-        ports().iter().any(|(p, _)| *p == port)
+        ports().iter().any(|(p, ..)| *p == port)
+    }
+
+    pub fn only_ipv4(port: u16) -> bool {
+        let own: Vec<bool> = ports().into_iter().filter(|(p, ..)| *p == port).map(|(.., v4)| v4).collect();
+        !own.is_empty() && !own.contains(&false)
     }
 
     pub fn listeners() -> Vec<(u16, String)> {
@@ -407,7 +424,7 @@ mod platform {
             let mut session = 0;
             unsafe { ProcessIdToSessionId(pid, &mut session) }.is_err() || session == 0
         };
-        ports().into_iter().filter(|(_, pid)| !service(*pid)).map(|(port, pid)| (port, name(pid))).collect()
+        ports().into_iter().filter(|(_, pid, _)| !service(*pid)).map(|(port, pid, _)| (port, name(pid))).collect()
     }
 
     /// Dosyayı klasöründe seçili gösterir; dosya yoksa klasörü açar.
