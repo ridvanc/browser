@@ -6,6 +6,9 @@ use crate::store::{self, Page};
 pub const LIST: &[(&str, &str, &str)] = &[
     ("yeni", "Yeni sekme", "Ctrl+T"),
     ("gizli", "Gizli pencere", "Ctrl+Shift+N"),
+    ("kullanici", "Sayfayı başka kullanıcıyla aç", "Ctrl+Shift+K"),
+    ("kullanici-adi ", "Bu sekmenin kullanıcısına ad ver", ""),
+    ("kullanici-sil", "Bu sekmenin kullanıcısını ve girişlerini sil", ""),
     ("bul", "Sayfada bul", "Ctrl+F"),
     ("gecmis", "Geçmiş", "Ctrl+H"),
     ("yer-imleri", "Yer imleri", "Ctrl+Shift+O"),
@@ -80,21 +83,18 @@ pub fn suggestions(typed: &str, open: &[(u64, Page)], bookmarks: &[Page], histor
     let mut rows = Vec::new();
     let typed = typed.trim_start();
     if let Some(command) = typed.strip_prefix('>') {
-        let command = command.trim_start().to_lowercase();
+        let command = store::plain(command.trim_start());
         for (name, meaning, key) in LIST {
-            if name.starts_with(command.as_str()) || (command.len() > 1 && meaning.to_lowercase().contains(&command)) {
+            if name.starts_with(command.as_str()) || (command.len() > 1 && store::plain(meaning).contains(&command)) {
                 let key = if key.is_empty() { String::new() } else { format!("   ({key})") };
                 rows.push((format!(">{name}  —  {meaning}{key}"), format!(">{name}")));
             }
         }
         return rows;
     }
-    let pages: Vec<Page> = open.iter().map(|(_, page)| page.clone()).collect();
-    for page in store::suggest(typed, &pages, &[], 3) {
-        if let Some(at) = pages.iter().position(|p| *p == page) {
-            let name = if page.title.is_empty() { &page.url } else { &page.title };
-            rows.push((format!("↪ Sekmeye geç: {name}"), format!("sekme:{}", open[at].0)));
-        }
+    for (id, page) in store::suggest_tabs(typed, open, 3) {
+        let name = if page.title.is_empty() { &page.url } else { &page.title };
+        rows.push((format!("↪ Sekmeye geç: {name}"), format!("sekme:{id}")));
     }
     for page in store::suggest(typed, bookmarks, history, 8) {
         let shown = if page.title.is_empty() { page.url.clone() } else { format!("{}  —  {}", page.title, page.url) };
@@ -123,5 +123,8 @@ mod tests {
         assert_eq!(rows[1].1, "https://alfa.test/");
         let rows = suggestions(">b64", &open, &[], &[]);
         assert_eq!(rows.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), [">b64 ", ">b64coz "]);
+        assert_eq!(suggestions(">İndir", &open, &[], &[])[0].1, ">indirilenler");
+        assert_eq!(suggestions(">ekrani bol", &open, &[], &[])[0].1, ">bol");
+        assert_eq!(suggestions(">geçmiş", &open, &[], &[])[0].1, ">gecmis");
     }
 }

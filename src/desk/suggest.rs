@@ -110,7 +110,7 @@ impl Desk {
         let fixed = self.host.fixed.clone();
         let builder = self
             .host
-            .builder()
+            .builder(0)
             .with_bounds(rect(place))
             // Yazmayı sürdürebilmek için odak sayfada kalır
             .with_focused(false)

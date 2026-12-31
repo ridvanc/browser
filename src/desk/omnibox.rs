@@ -13,7 +13,7 @@ pub const ENGINES: &[(&str, &str, &str)] = &[
     ("Brave", "https://search.brave.com/search?q=%s", "https://search.brave.com/api/suggest?q=%s"),
 ];
 
-const TABS: usize = 2;
+const TABS: usize = 3;
 const PAGES: usize = 5;
 const HINTS: usize = 4;
 
@@ -110,20 +110,17 @@ pub fn rows(typed: &str, searches: &[(String, String)], open: &[(u64, Page)], bo
         Input::Command(_) => rows.push(Row::new("komut", "Bu cURL isteğini API istemcisinde aç", "", text)),
         Input::Empty => {}
     }
-    let pages: Vec<Page> = open.iter().map(|(_, page)| page.clone()).collect();
-    for page in store::suggest(text, &pages, &[], TABS) {
-        if let Some(at) = pages.iter().position(|p| *p == page) {
-            let name = if page.title.is_empty() { &page.url } else { &page.title };
-            rows.push(Row::new("sekme", name, "Açık sekmeye geç", &format!("sekme:{}", open[at].0)));
-        }
+    for (id, page) in store::suggest_tabs(text, open, TABS) {
+        let name = if page.title.is_empty() { &page.url } else { &page.title };
+        rows.push(Row::new("sekme", name, "Açık sekmeye geç", &format!("sekme:{id}")));
     }
     for page in store::suggest(text, bookmarks, history, PAGES) {
         let kind = if bookmarks.iter().any(|b| b.url == page.url) { "imi" } else { "gecmis" };
         let (title, detail) = if page.title.is_empty() { (&page.url, "") } else { (&page.title, page.url.as_str()) };
         rows.push(Row::new(kind, title, detail, &page.url));
     }
-    let lower = text.to_lowercase();
-    for hint in hints.iter().filter(|hint| hint.to_lowercase() != lower).take(HINTS) {
+    let same = store::plain(text);
+    for hint in hints.iter().filter(|hint| store::plain(hint) != same).take(HINTS) {
         // "example.com" gibi bir öneri de arama olarak gitsin diye değer hazır arama adresidir
         let template = searches.iter().find(|(name, _)| name.is_empty()).map(|(_, template)| template.as_str()).unwrap_or(ENGINES[0].1);
         rows.push(Row::new("oneri", hint, "", &address::fill(template, hint)));
@@ -162,6 +159,15 @@ mod tests {
         let kinds: Vec<&str> = found.iter().map(|row| row.kind).collect();
         assert_eq!(kinds, ["ara", "sekme", "imi", "gecmis", "oneri"]);
         assert_eq!(found[4].value, "https://www.google.com/search?q=rust%20dili");
+    }
+
+    #[test]
+    fn one_page_of_two_users_is_offered_twice() {
+        let page = |title: &str| Page::new("http://localhost:3000/panel", title);
+        let open = [(7, page("Panel")), (8, page("Panel · admin")), (9, page("Panel"))];
+        let found = rows("panel", &searches(), &open, &[], &[], &[]);
+        assert_eq!(found[1..].iter().map(|row| row.value.as_str()).collect::<Vec<_>>(), ["sekme:7", "sekme:8"]);
+        assert_eq!(rows("admin", &searches(), &open, &[], &[], &[])[1].value, "sekme:8");
     }
 
     #[test]

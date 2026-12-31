@@ -68,8 +68,8 @@
   addEventListener("DOMContentLoaded", () => {
     tint(false);
     const icon = [...document.querySelectorAll("link[rel~=icon]")].find((link) => !/svg/.test(link.type)) || document.querySelector("link[rel~=icon]");
-    if (icon) post("simge:" + icon.href);
-    else if (/^https?:$/.test(location.protocol)) post("simge:" + location.origin + "/favicon.ico");
+    const address = icon ? icon.href : /^https?:$/.test(location.protocol) ? location.origin + "/favicon.ico" : "";
+    post("simge:" + (address.length < 4000 ? address : "")); // sayfaya gömülü büyük simge iletiye sığmaz
     /*JSON*/
   });
 })();

@@ -39,6 +39,8 @@ SAYFALAR = {
         onmessage=(e)=>fetch('/kimlik-yaz',{method:'POST',body:JSON.stringify({ajan:navigator.userAgent,platform:navigator.platform,cekirdek:navigator.hardwareConcurrency,dil:navigator.language,
           saat:Intl.DateTimeFormat().resolvedOptions().timeZone,fark:y.getTimezoneOffset(),an:+y,metin:String(y),ekran:[screen.width,screen.height],en:innerWidth,tuval:t.toDataURL(),ayni:t.toDataURL()===t.toDataURL(),
           kart:g&&g.getExtension('WEBGL_debug_renderer_info')&&g.getParameter(37446),bos:f.contentWindow.navigator.platform,ic:e.data,cerez:document.cookie})}).then(()=>{document.cookie='kalici=1;max-age=9999';document.title='bitti'});</script>""",
+    "/ac": "<title>Ac</title><script>function bos(){const p=window.open('');p.document.write('merhaba');document.title='yazildi '+p.document.body.textContent;p.close()}"
+           "function blob(){window.open(URL.createObjectURL(new Blob(['<script>opener.document.title=\"blob acildi\";close()<\\/script>'],{type:'text/html'})))}</script>",
     "/bag": "<title>Bag</title><a id=a href='/uzun' target=_blank>aç</a><script>a.focus()</script>",
 }
 istekler = []
@@ -54,12 +56,18 @@ class Yanit(http.server.BaseHTTPRequestHandler):
             tur, govde = "text/javascript", "window.reklam=1"
         elif yol == "/api":
             tur, govde = "application/json", json.dumps({"ad": "tüy", "liste": [1, {"a": None}]})
+        elif yol == "/sayilar":  # charset yok, sayfanın stili yasak
+            tur, govde = "application/json", '{"no": 12345678901234567890, "fiyat": 10.50, "ad": "tüy"}'
         elif yol == "/oneri":
             tur, govde = "application/json", json.dumps(["", ["tüy kalem", "tüy nedir"]])
         elif yol in ("/dosya.bin", "/agir.bin", "/alan"):
             govde = ""
         elif yol == "/spa/ikinci":
             govde = "<title>Spa</title>"
+        elif yol == "/kim":  # giriş yapılan site: çerezi sunucu verir, sayfa kendi deposuna da yazar
+            giren = self.path.partition("?gir=")[2]
+            kim = giren or dict(p.split("=", 1) for p in (self.headers.get("Cookie") or "").split("; ") if "=" in p).get("kim", "yok")
+            govde = f"<title>.</title><a id=a href='/kim' target=_blank>aç</a><script>if('{giren}')localStorage.kim='{giren}';document.title='{kim}/'+(localStorage.kim||'yok');a.focus()</script>"
         elif yol == "/gonder":
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
             govde = "alindi"
@@ -93,8 +101,12 @@ class Yanit(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", tur)
         self.send_header("Content-Length", str(len(veri)))
+        if yol == "/sayilar":
+            self.send_header("Content-Security-Policy", "default-src 'none'")
         if yol == "/alan":
             self.send_header("Set-Cookie", "oturum=1; Domain=site.localhost; Path=/; HttpOnly; Max-Age=999")
+        if yol == "/kim" and giren:
+            self.send_header("Set-Cookie", f"kim={giren}; Path=/; HttpOnly; Max-Age=999")
         self.end_headers()
         self.wfile.write(veri)
 
@@ -390,6 +402,170 @@ def bolunmus_ekran():
     if SISTEM == "Windows":
         cercevesiz_pencere()
     tuy(">kapat")
+    tuy(">kapat")
+
+
+def iki_kullanici():
+    """Aynı sitede bir sekmede bir kullanıcı, ötekinde başkası girmiş kalır. Sonda ikisinin de sekmesi açık bırakılır."""
+    sekmeler = lambda: [(s["baslik"], s["kullanici"]) for s in durum()["sekmeler"] if "/kim" in s["adres"]]
+    kim = lambda: (etkin()["baslik"], etkin()["kullanici"])
+    sec = lambda ad: tuy(f">sekme {next(i for i, s in enumerate(durum()['sekmeler'], 1) if '/kim' in s['adres'] and s['kullanici'] == ad)}")
+    tuy(kok + "/kim?gir=ali")
+    bekle("kullanıcı: birincisi giriş yapıyor", lambda: kim() == ("ali/ali", None))
+    tuy(">git " + kok + "/kim")
+    bekle("kullanıcı: girişi kalıcı", lambda: etkin()["adres"].endswith("/kim") and kim() == ("ali/ali", None))
+    tuy(">kullanici")
+    bekle("kullanıcı: aynı sayfa ikincisiyle girişsiz açılıyor", lambda: kim() == ("yok/yok", "2. kullanıcı"))
+    time.sleep(1)
+    resim("23-iki-kullanici")
+    tuy(">git " + kok + "/kim?gir=veli")
+    bekle("kullanıcı: ikincisi de giriş yapıyor", lambda: kim() == ("veli/veli", "2. kullanıcı"))
+    tuy(">git " + kok + "/kim")
+    bekle("kullanıcı: ikisi yan yana girişli", lambda: etkin()["adres"].endswith("/kim") and sekmeler() == [("ali/ali", None), ("veli/veli", "2. kullanıcı")])
+    sec(None)
+    tuy(">yenile")
+    time.sleep(1)
+    bekle("kullanıcı: birincisi yenileyince de kendisi", lambda: kim() == ("ali/ali", None) and not etkin()["yukleniyor"])
+    tuy(">uyut")
+    bekle("kullanıcı: ikincisi uyuyor", lambda: [s["bellekte"] for s in durum()["sekmeler"] if s["kullanici"]] == [False], 5)
+    tuy(">kullanici")
+    bekle("kullanıcı: kısayol açık olan sekmesine götürüyor, uyanınca girişi duruyor", lambda: etkin()["bellekte"] and not etkin()["yukleniyor"] and kim() == ("veli/veli", "2. kullanıcı") and len(sekmeler()) == 2)
+    tuy(">sekme-is cogalt %d" % etkin()["id"])
+    bekle("kullanıcı: çoğaltılan sekme de onun", lambda: sekmeler()[1:] == [("veli/veli", "2. kullanıcı")] * 2)
+    tuy(">kapat")
+    bekle("kullanıcı: çoğaltılan kapanıyor", lambda: len(sekmeler()) == 2, 5)
+    tuy(">geri-al")
+    bekle("kullanıcı: geri açılan sekme de onun", lambda: len(sekmeler()) == 3 and kim() == ("veli/veli", "2. kullanıcı"))
+    time.sleep(1)
+    if enter():
+        bekle("kullanıcı: sayfanın açtığı sekme de onun", lambda: len(sekmeler()) == 4 and kim() == ("veli/veli", "2. kullanıcı"))
+        tuy(">kapat")
+    tuy(">kapat")
+    tuy(">kullanici-adi Yönetici")
+    bekle("kullanıcı: adı değişiyor", lambda: etkin()["kullanici"] == "Yönetici" and len(sekmeler()) == 2, 5)
+    time.sleep(1)
+    resim("24-kullanici-adi")
+    tuy(">temizle")
+    bekle("kullanıcı: site verisi yalnızca kendisinden siliniyor", lambda: kim() == ("yok/yok", "Yönetici"))
+    sec(None)
+    tuy(">yenile")
+    time.sleep(1)
+    bekle("kullanıcı: ötekinin girişi duruyor", lambda: kim() == ("ali/ali", None) and not etkin()["yukleniyor"])
+    sec("Yönetici")
+    tuy(">git " + kok + "/kim?gir=veli")
+    bekle("kullanıcı: yeniden giriyor", lambda: kim() == ("veli/veli", "Yönetici"))
+    tuy(">git " + kok + "/kim")
+    tuy(">kullanici deneme")
+    bekle("kullanıcı: üçüncüsü adıyla açılıyor", lambda: kim() == ("yok/yok", "deneme"))
+    tuy(">git " + kok + "/kim?gir=can")
+    bekle("kullanıcı: üçüncüsü giriyor", lambda: kim() == ("can/can", "deneme"))
+    tuy(">kullanici-sil deneme")
+    bekle("kullanıcı: silinince sekmesi kapanıyor", lambda: [ad for _, ad in sekmeler()] == [None, "Yönetici"], 5)
+    tuy(">kullanici deneme")
+    bekle("kullanıcı: aynı adla açılan yenisi girişsiz", lambda: kim() == ("yok/yok", "deneme"))
+    tuy(">kullanici-sil deneme")
+    bekle("kullanıcı: geriye ikisi kalıyor", lambda: sekmeler() == [("ali/ali", None), ("veli/veli", "Yönetici")], 5)
+
+
+def yeniden_acilinca():
+    """Program kapanıp açılınca kullanıcılar ve girişleri duruyor, silinenin verisi kalmıyor. Çerez silmek hepsini kapsıyor."""
+    sekmeler = lambda: [s["kullanici"] if "/kim" in s["adres"] else "-" for s in durum()["sekmeler"]]
+    kim = lambda: (etkin()["baslik"], etkin()["kullanici"])
+    girisler = [(None, "ali/ali"), ("Yönetici", "veli/veli")]
+    for ad, giris in girisler:
+        tuy(f">sekme {sekmeler().index(ad) + 1}")
+        bekle(f"kullanıcı: yeniden açılınca girişi duruyor, {giris}", lambda: kim() == (giris, ad) and not etkin()["yukleniyor"])
+    if SISTEM != "Darwin":
+        klasor = os.path.join(veri, "web", "EBWebView", "kullanici-") if SISTEM == "Windows" else os.path.join(veri, "web-")
+        kayit = lambda: open(os.path.join(veri, "kullanicilar.tsv"), encoding="utf-8").read()
+        bekle("kullanıcı: silinenin klasörü de gidiyor", lambda: os.path.isdir(klasor + "2") and not os.path.exists(klasor + "3") and kayit() == "2\tYönetici\n", 10)
+    tuy(">kimlik cerez-sil")
+    tuy(">kimlik yeni")
+    for ad, _ in girisler:
+        tuy(f">sekme {sekmeler().index(ad) + 1}")
+        bekle(f"kullanıcı: çerezler silinince {ad or 'asıl kullanıcı'} da çıkmış oluyor", lambda: kim() == ("yok/yok", ad))
+    tuy(">kimlik cerez-sil")
+    tuy(">kimlik gercek")
+    tuy(">kimlik")
+    time.sleep(1)
+
+
+def sayfa_surecleri():
+    """Bu programın sayfa çizen süreçleri (arayüzünki dahil)."""
+    if SISTEM == "Windows":
+        kod = ("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object { $_.CommandLine -like '*--type=renderer*' -and "
+               f"$_.CommandLine -like '*{os.path.basename(ev)}*' }} | ForEach-Object {{ $_.ProcessId }}")
+        return [int(n) for n in subprocess.run(["powershell", "-NoProfile", "-Command", kod], capture_output=True, text=True).stdout.split()]
+    ust, ad = {}, {}
+    for n in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            satir = open(f"/proc/{n}/stat").read()
+        except OSError:
+            continue
+        ad[n], ust[n] = satir[satir.index("(") + 1:satir.rindex(")")], satir[satir.rindex(")") + 2:].split()[1]
+
+    def bizim(n):
+        while n in ust and n != str(surec.pid):
+            n = ust[n]
+        return n == str(surec.pid)
+
+    return [int(n) for n in ust if ad[n].startswith("WebKitWebProc") and bizim(n)]
+
+
+def surecler_olunce():
+    """Sayfaların ve arayüzün süreçleri ölünce (çökme, bellek yetmemesi) hepsi geri geliyor."""
+    tuy(kok + "/uzun?cokme")
+    bekle("çökecek sayfa açılıyor", lambda: etkin()["baslik"] == "Uzun" and not etkin()["yukleniyor"])
+    arka = [s["id"] for s in durum()["sekmeler"] if s["bellekte"] and not s["etkin"]]
+    olenler = sayfa_surecleri()
+    print("       öldürülen süreçler:", olenler, "arkada açık sekmeler:", arka)
+    for n in olenler:
+        try:
+            os.kill(n, 9)  # Windows'ta da süreci hemen bitirir
+        except OSError:
+            pass
+    time.sleep(3)
+    tuy(">konsol 6*7")
+    bekle("çöken sayfa geri geliyor", lambda: olenler and "42" in konsol("sonuc"))
+    bekle("arkada çöken sekme uyumuş sayılıyor", lambda: arka and not any(s["bellekte"] for s in durum()["sekmeler"] if s["id"] in arka), 5)
+    tuy(">konsol")
+    tuy(">yeni")
+    time.sleep(1.5)
+    if yaz("uzun"):
+        bekle("çöken arayüz geri geliyor", lambda: "Uzun" in [s[1] for s in yonetim("oneriler") if s[0] == "sekme"], 8)
+        resim("26-cokme-sonrasi")
+    tuy(">kapat")
+    tuy(">kapat")
+
+
+def acilan_sayfalar():
+    """Sayfanın açtığı pencereler, diskteki sayfalar ve JSON görünümü."""
+    tuy(kok + "/ac")
+    bekle("pencere açacak sayfa", lambda: etkin()["baslik"] == "Ac")
+    tuy(">konsol bos()")
+    bekle("boş açılan pencerenin içini açanı yazıyor", lambda: etkin()["baslik"] == "yazildi merhaba", 8)
+    tuy(">konsol blob()")
+    bekle("blob adresi açanına bağlı pencerede açılıyor", lambda: etkin()["baslik"] == "blob acildi", 8)
+    tuy(">konsol")
+    tuy(">kapat")
+    diskte = os.path.join(ev, "site")
+    os.makedirs(diskte)
+    open(os.path.join(diskte, "a.html"), "w").write("<title>A</title><a id=a href=b.html target=_blank>b</a>")
+    open(os.path.join(diskte, "b.html"), "w").write("<title>B</title>")
+    tuy(os.path.join(diskte, "a.html"))
+    bekle("diskteki sayfa açılıyor", lambda: etkin()["baslik"] == "A")
+    tuy(">konsol a.click()")
+    bekle("diskteki sayfadan ötekine yeni sekme", lambda: etkin()["baslik"] == "B" and etkin()["adres"].startswith("file://"), 8)
+    tuy(">kapat")
+    tuy(">konsol")
+    tuy(">kapat")
+    tuy(kok + "/sayilar")
+    bekle("güvenlik kurallı JSON açılıyor", lambda: etkin()["adres"].endswith("/sayilar") and not etkin()["yukleniyor"])
+    tuy(">konsol getComputedStyle(document.body).fontFamily + document.querySelector('main').innerText")
+    # Yuvarlanmayan sayı Safari 18.4 ister
+    bekle("JSON: stil, Türkçe harf ve uzun sayı", lambda: "monospace" in konsol("sonuc")[-1] and "tüy" in konsol("sonuc")[-1] and (SISTEM == "Darwin" or all(s in konsol("sonuc")[-1] for s in ("12345678901234567890", "10.50"))), 8)
+    resim("25-json")
+    tuy(">konsol")
     tuy(">kapat")
 
 
@@ -729,6 +905,7 @@ try:
         bekle("target=_blank yeni sekme açıyor", lambda: etkin()["baslik"] == "Uzun" and len(durum()["sekmeler"]) == adet + 1, 8)
         tuy(">kapat")
     tuy(">kapat")
+    acilan_sayfalar()
 
     bos = sunucu()
     kapali = bos.server_port
@@ -763,6 +940,7 @@ try:
     bekle("sekmesi kapanan indirme tamamlanıyor", lambda: len(durum()["sekmeler"]) == adet - 1 and yonetim("indirilenler")[0] == ["agir.bin", "bitti", 50000])
     kimlik_dene()
     bolunmus_ekran()
+    iki_kullanici()
     kendi_sayfalari()
     tuy(kok + "/uzun")
     bekle("uzun sayfa açılıyor", lambda: etkin()["baslik"] == "Uzun")
@@ -875,6 +1053,11 @@ try:
         resim("15-arama-onerisi")
         tuy(">kapat")
         bekle("öneri listesi sekmesiyle birlikte kapanıyor", lambda: yonetim("oneriler") == [], 3)
+        tuy(">yeni")
+        time.sleep(1)
+        yaz("kim")
+        bekle("kullanıcı: önerilerde ikisinin sekmesi de var", lambda: {"ali/ali", "veli/veli · Yönetici"} <= {s[1] for s in yonetim("oneriler") if s[0] == "sekme"}, 8)
+        tuy(">kapat")
 
     if SISTEM == "Linux":
         x, y = durum()["pencere"][:2]
@@ -882,6 +1065,8 @@ try:
         fare(f"mousemove {x + 150} {y + 24} mousedown 1 mousemove {x + 220} {y + 25} sleep 0.2 mousemove {x + 700} {y + 25} sleep 0.2 mouseup 1")
         bekle("sekme sürüklenince yeri değişiyor", lambda: [s["adres"] for s in durum()["sekmeler"]] != once and sorted(s["adres"] for s in durum()["sekmeler"]) == sorted(once), 5)
 
+    if SISTEM != "Darwin":
+        surecler_olunce()
     time.sleep(1)
     dolu = [s["adres"] for s in durum()["sekmeler"] if s["adres"]]
     tuy(">cik")
@@ -891,6 +1076,7 @@ try:
     surec = subprocess.Popen([PROGRAM], env=ortam, stdout=gunluk, stderr=gunluk)
     bekle("oturum geri geliyor", lambda: [s["adres"] for s in durum()["sekmeler"]] == dolu, 40)
     bekle("geri gelen sekmelerden yalnızca biri bellekte", lambda: sum(s["bellekte"] for s in durum()["sekmeler"]) <= 1, 3)
+    yeniden_acilinca()
     gizli = subprocess.Popen([PROGRAM, "--gizli", kok + "/gizli-sayfa"], env=ortam, stdout=gunluk, stderr=gunluk)
     bekle("gizli pencere ayrı açılıyor", lambda: "/gizli-sayfa" in istekler and gizli.poll() is None, 30)
     time.sleep(12)  # kayıt on saniyede bir yapılır

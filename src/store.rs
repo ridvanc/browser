@@ -1,8 +1,8 @@
 //! Diskte duran her şey: ayarlar, yer imleri, geçmiş, oturum. Hepsi elle düzenlenebilir düz metin.
 
 use crate::sleep::Limits;
-use std::fs;
 use std::path::PathBuf;
+use std::{fs, io};
 
 const HISTORY_LIMIT: usize = 2000;
 
@@ -168,6 +168,11 @@ fn clean(text: &str) -> String {
     text.replace(['\t', '\n', '\r'], " ")
 }
 
+/// Şimdi, Unix zamanı (saniye)
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 /// Ziyareti geçmişin sonuna taşır; en yeni en sondadır.
 pub fn visit(history: &mut Vec<Page>, url: &str, title: &str, now: u64) {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
@@ -187,10 +192,36 @@ pub fn visit(history: &mut Vec<Page>, url: &str, title: &str, now: u64) {
     }
 }
 
+/// Aramada karşılaştırılan yazı. Büyük küçük harf ve Türkçe harf ayrılmaz: "istanbul" İstanbul'u, "guvenlik" güvenliği bulur.
+pub fn plain(text: &str) -> String {
+    let letter = |ch: char| match ch {
+        'ı' | 'î' => Some('i'),
+        'ş' => Some('s'),
+        'ğ' => Some('g'),
+        'ü' | 'û' => Some('u'),
+        'ö' => Some('o'),
+        'ç' => Some('c'),
+        'â' => Some('a'),
+        '\u{307}' => None, // "İ" küçülünce "i" ile bu nokta olur
+        ch => Some(ch),
+    };
+    text.chars().flat_map(char::to_lowercase).filter_map(letter).collect()
+}
+
 /// Yazılana uyan adresler: önce yer imleri, sonra en yeni ziyaretler.
-/// Her kelime adreste ya da başlıkta geçmelidir.
 pub fn suggest(typed: &str, bookmarks: &[Page], history: &[Page], limit: usize) -> Vec<Page> {
-    let typed = typed.trim().to_lowercase();
+    matching(typed, bookmarks.iter().chain(history.iter().rev()), limit, |a, b| a.url == b.url)
+}
+
+/// Yazılana uyan açık sekmeler. Aynı adres ayrı kullanıcılarla açıksa hepsi gelir: adları başlıklarında yazar.
+pub fn suggest_tabs(typed: &str, open: &[(u64, Page)], limit: usize) -> Vec<(u64, Page)> {
+    let found = matching(typed, open.iter().map(|(_, page)| page), limit, |a, b| a == b);
+    found.into_iter().filter_map(|page| open.iter().find(|(_, other)| *other == page).cloned()).collect()
+}
+
+/// Her kelime adreste ya da başlıkta geçmelidir. `same`: ikisinden yalnızca ilki alınır.
+fn matching<'a>(typed: &str, pages: impl Iterator<Item = &'a Page> + Clone, limit: usize, same: fn(&Page, &Page) -> bool) -> Vec<Page> {
+    let typed = plain(typed.trim());
     let words: Vec<&str> = typed.split_whitespace().collect();
     let mut found: Vec<Page> = Vec::new();
     if words.is_empty() || typed.starts_with('>') {
@@ -198,18 +229,18 @@ pub fn suggest(typed: &str, bookmarks: &[Page], history: &[Page], limit: usize) 
     }
     // İlk turda ana makine adı yazılanla başlayanlar, ikincide geri kalanlar
     for prefix_round in [true, false] {
-        for page in bookmarks.iter().chain(history.iter().rev()) {
+        for page in pages.clone() {
             if found.len() >= limit {
                 return found;
             }
-            let host = crate::address::host_of(&page.url).to_lowercase();
+            let host = plain(crate::address::host_of(&page.url));
             let host = host.strip_prefix("www.").unwrap_or(host.as_str());
             if prefix_round && !host.starts_with(typed.as_str()) {
                 continue;
             }
-            let text = format!("{} {}", page.url, page.title).to_lowercase();
+            let text = plain(&format!("{} {}", page.url, page.title));
             let hit = words.iter().all(|word| text.contains(*word));
-            if hit && !found.iter().any(|p| p.url == page.url) {
+            if hit && !found.iter().any(|p| same(p, page)) {
                 found.push(page.clone());
             }
         }
@@ -336,6 +367,9 @@ impl Paths {
     pub fn session(&self) -> PathBuf {
         self.data.join("oturum.tsv")
     }
+    pub fn users(&self) -> PathBuf {
+        self.data.join("kullanicilar.tsv")
+    }
 }
 
 fn base(variable: &str, fallback: &str) -> PathBuf {
@@ -345,22 +379,94 @@ fn base(variable: &str, fallback: &str) -> PathBuf {
     }
 }
 
+/// Yazılan dosya yolu; baştaki `~` ev klasörüdür.
+pub fn from_home(text: &str) -> PathBuf {
+    match text.strip_prefix('~') {
+        Some(rest) => home().join(rest.trim_start_matches(['/', '\\'])),
+        None => PathBuf::from(text),
+    }
+}
+
 pub fn home() -> PathBuf {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     std::env::var(name).map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir())
 }
 
+/// Dosya elle düzenlenip başka kodlamayla (Not Defteri: ANSI, BOM, "Unicode") kaydedilmiş olabilir: çözülemeyen
+/// harfler "\u{fffd}" olur, gerisi okunur. Okunamadı sayılsaydı ilk kayıtta içindekiler silinirdi.
+pub fn read(path: &PathBuf) -> io::Result<String> {
+    let bytes = fs::read(path)?;
+    let wide = |unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|pair| unit([pair[0], pair[1]])).collect();
+        String::from_utf16_lossy(&units)
+    };
+    Ok(match bytes.as_slice() {
+        [0xff, 0xfe, ..] => wide(u16::from_le_bytes),
+        [0xfe, 0xff, ..] => wide(u16::from_be_bytes),
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).to_string(),
+        _ => String::from_utf8_lossy(&bytes).to_string(),
+    })
+}
+
+/// Dosya yoksa boş metin.
 pub fn load(path: &PathBuf) -> String {
-    fs::read_to_string(path).unwrap_or_default()
+    for _ in 0..5 {
+        match read(path) {
+            Ok(text) => return text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return String::new(),
+            // Virüs tarayıcı ya da yedekleme programı dosyayı kısa süre kilitleyebilir
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(40)),
+        }
+    }
+    // Boş sayılan dosyanın üstüne ilk kayıtta yazılır: eskisi kenarda dursun
+    let aside = path.with_extension("okunamadi");
+    eprintln!("tuy: {} okunamadı, {} adıyla kenara konuyor", path.display(), aside.display());
+    let _ = fs::rename(path, aside);
+    String::new()
 }
 
 /// Önce yan dosyaya yazar: yarıda kesilse bile eski dosya bozulmaz.
 pub fn save(path: &PathBuf, text: &str) {
+    write(path, text, true);
+}
+
+/// Kendiliğinden, sık yazılan dosyalar (geçmiş, oturum) için: diske inmesi beklenmez.
+pub fn save_quick(path: &PathBuf, text: &str) {
+    write(path, text, false);
+}
+
+/// Yer imiyse çıkarır, değilse ekler. Sonuç: eklendi mi?
+pub fn toggle(pages: &mut Vec<Page>, page: Page) -> bool {
+    let before = pages.len();
+    pages.retain(|b| b.url != page.url);
+    let added = pages.len() == before;
+    if added {
+        pages.push(page);
+    }
+    added
+}
+
+fn write(path: &PathBuf, text: &str, wait: bool) {
+    use std::io::Write;
     let temporary = path.with_extension("yeni");
-    let result = fs::write(&temporary, text).and_then(|()| fs::rename(&temporary, path));
-    if let Err(error) = result {
+    let result = fs::File::create(&temporary).and_then(|mut file| {
+        file.write_all(text.as_bytes())?;
+        // Beklenmezse elektrik kesilince yerine boş dosya kalabilir
+        if wait { file.sync_all() } else { Ok(()) }
+    });
+    if let Err(error) = result.and_then(|()| fs::rename(&temporary, path)) {
         eprintln!("tuy: {} yazılamadı: {error}", path.display());
     }
+}
+
+/// Yer imlerini değiştirir. Dosya önce yeniden okunur: gizli pencere de aynı dosyaya yazar.
+pub fn change_bookmarks<T>(path: &PathBuf, pages: &mut Vec<Page>, change: impl FnOnce(&mut Vec<Page>) -> T) -> T {
+    if let Ok(text) = read(path) {
+        *pages = parse_pages(&text);
+    }
+    let result = change(pages);
+    save(path, &format_pages(pages));
+    result
 }
 
 #[cfg(test)]
@@ -442,6 +548,49 @@ mod tests {
     }
 
     #[test]
+    fn files_in_other_encodings_are_not_lost() {
+        let folder = std::env::temp_dir().join(format!("tuy-kayit-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("yer-imleri.tsv");
+        let with = |bytes: &[u8]| {
+            fs::write(&file, bytes).unwrap();
+            parse_pages(&load(&file)).iter().map(|p| format!("{}|{}", p.url, p.title)).collect::<Vec<_>>()
+        };
+        // Not Defteri'nin eski kayıt biçimleri: ANSI, BOM'lu UTF-8 ve "Unicode"
+        assert_eq!(with(b"https://a.b/\tK\xfd\xfe\nhttps://c.d/\t\n"), ["https://a.b/|K\u{fffd}\u{fffd}", "https://c.d/|"]);
+        assert_eq!(with("\u{feff}https://a.b/\tKış\n".as_bytes()), ["https://a.b/|Kış"]);
+        let wide: Vec<u16> = "\u{feff}https://a.b/\tKış\n".encode_utf16().collect();
+        assert_eq!(with(&wide.iter().flat_map(|unit| unit.to_le_bytes()).collect::<Vec<_>>()), ["https://a.b/|Kış"]);
+        assert_eq!(with(&wide.iter().flat_map(|unit| unit.to_be_bytes()).collect::<Vec<_>>()), ["https://a.b/|Kış"]);
+        // Okunamayan dosyanın üstüne yazılmaz, kenara konur
+        let broken = folder.join("gecmis.tsv");
+        fs::create_dir(&broken).unwrap();
+        assert!(read(&broken).is_err() && broken.exists());
+        assert_eq!(load(&broken), "");
+        save(&broken, "yeni");
+        assert_eq!((load(&broken).as_str(), folder.join("gecmis.okunamadi").is_dir()), ("yeni", true));
+        assert_eq!(load(&folder.join("yok")), "");
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn two_windows_share_the_bookmarks() {
+        let folder = std::env::temp_dir().join(format!("tuy-imler-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("yer-imleri.tsv");
+        let (mut normal, mut hidden) = (Vec::new(), Vec::new());
+        change_bookmarks(&file, &mut normal, |pages| pages.push(page("https://a/", "A")));
+        change_bookmarks(&file, &mut hidden, |pages| pages.push(page("https://b/", "B")));
+        assert!(change_bookmarks(&file, &mut normal, |pages| toggle(pages, page("https://c/", "C"))));
+        assert_eq!(normal, [page("https://a/", "A"), page("https://b/", "B"), page("https://c/", "C")]);
+        // Dosya silinmişse bellektekiler durur
+        fs::remove_file(&file).unwrap();
+        change_bookmarks(&file, &mut normal, |pages| pages.retain(|b| b.url != "https://a/"));
+        assert_eq!(parse_pages(&load(&file)), [page("https://b/", "B"), page("https://c/", "C")]);
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
     fn completes_known_addresses() {
         let bookmarks = vec![page("https://www.gitlab.com/x", "")];
         let history = vec![page("http://localhost:3000/panel/a?gizli=1", ""), page("https://github.com/a/B/c", ""), page("file:///g", "")];
@@ -474,6 +623,12 @@ mod tests {
         assert_eq!(urls("git"), vec!["https://www.gitlab.com/", "https://github.com/a", "https://x.y/git"]);
         assert_eq!(urls("DOCS"), vec!["https://docs.rs/"]);
         assert_eq!(urls("github depo"), vec!["https://github.com/a"]);
+        let history = vec![page("https://a.b/1", "İstanbul Iğdır"), page("https://a.b/2", "Güvenlik ağı")];
+        let urls = |typed: &str| suggest(typed, &[], &history, 8).into_iter().map(|p| p.url).collect::<Vec<_>>();
+        for typed in ["istanbul", "İST", "ıstanbul", "iğdir", "ISTANBUL IGDIR"] {
+            assert_eq!(urls(typed), ["https://a.b/1"], "{typed}");
+        }
+        assert_eq!(urls("guvenlik AGI"), ["https://a.b/2"]);
         assert!(urls(">ram").is_empty());
         assert!(urls(" ").is_empty());
     }

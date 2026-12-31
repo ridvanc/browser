@@ -15,6 +15,7 @@ mod ram;
 mod sleep;
 mod store;
 mod tools;
+mod users;
 mod watch;
 
 #[cfg(not(gtk))]

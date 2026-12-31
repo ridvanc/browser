@@ -6,6 +6,8 @@ use super::{Event, Tab};
 use crate::address;
 use crate::store::Settings;
 use std::cell::Cell;
+#[cfg(not(windows))]
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use tao::event_loop::EventLoopProxy;
@@ -22,6 +24,7 @@ const JSON_VIEW: &str = include_str!("../../assets/json.js");
 const MAC_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15";
 
 pub struct Page {
+    pub id: u64,
     pub view: WebView,
     pub shown: bool,
     /// En son yuvarlatılan köşeler: en, boy, yarıçap (piksel)
@@ -36,9 +39,17 @@ pub struct Page {
 /// Görünümlerin ortak ortamı.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub struct Host {
-    pub context: WebContext,
-    pub private: bool,
-    pub card: bool,
+    #[cfg(not(target_os = "linux"))]
+    context: WebContext,
+    /// Linux'ta her kullanıcının ortamı ayrıdır, ilk görünümüyle kurulur
+    #[cfg(target_os = "linux")]
+    contexts: BTreeMap<u32, WebContext>,
+    /// Diske yazılmayan oturumlar. wry her görünüme ayrısını verir, o zaman sekmeler birbirinin girişini görmez
+    #[cfg(target_os = "macos")]
+    stores: BTreeMap<u32, objc2::rc::Retained<objc2_web_kit::WKWebsiteDataStore>>,
+    folder: PathBuf,
+    private: bool,
+    card: bool,
     pub dark: bool,
     pub domains: Rc<Vec<String>>,
     #[cfg(target_os = "linux")]
@@ -46,18 +57,112 @@ pub struct Host {
 }
 
 impl Host {
+    pub fn new(data: &std::path::Path, private: bool, settings: &Settings, domains: Vec<String>, #[cfg(target_os = "linux")] fixed: gtk::Fixed) -> Host {
+        // Geliştirme sürümünde gizli oturum, çıkışta silinen geçici bir klasördür
+        let hidden = std::env::temp_dir().join(format!("tuy-gizli-{}", std::process::id()));
+        let folder = if private && cfg!(target_os = "linux") { hidden.join("web") } else { data.join("web") };
+        Host {
+            #[cfg(not(target_os = "linux"))]
+            context: WebContext::new(Some(folder.clone())),
+            #[cfg(target_os = "linux")]
+            contexts: BTreeMap::new(),
+            #[cfg(target_os = "macos")]
+            stores: BTreeMap::new(),
+            folder,
+            private,
+            card: settings.card,
+            dark: settings.dark,
+            domains: Rc::new(domains),
+            #[cfg(target_os = "linux")]
+            fixed,
+        }
+    }
+
     /// Aynı ortamı paylaşan (Windows'ta aynı tarayıcı sürecine giren) yeni görünüm kurucusu.
     /// Bütün görünümlerin bağımsız değişkenleri aynı olmalıdır, yoksa WebView2 açılmaz.
-    pub fn builder(&mut self) -> WebViewBuilder<'_> {
-        let builder = WebViewBuilder::new_with_web_context(&mut self.context).with_incognito(self.private).with_devtools(true);
+    /// `user`: çerezleri ve site verileri kullanılacak kullanıcı, asıl kullanıcı 0 (bkz. `users`).
+    pub fn builder(&mut self, user: u32) -> WebViewBuilder<'_> {
+        #[cfg(target_os = "linux")]
+        let context = {
+            let folder = self.folder_of(user);
+            self.contexts.entry(user).or_insert_with(|| WebContext::new(Some(folder)))
+        };
+        #[cfg(not(target_os = "linux"))]
+        let context = &mut self.context;
+        let builder = WebViewBuilder::new_with_web_context(context).with_incognito(self.private && !cfg!(target_os = "linux")).with_devtools(true);
         #[cfg(windows)]
         let builder = {
             use wry::WebViewBuilderExtWindows;
             // Sayfaların "prefers-color-scheme" tercihi Windows'a değil bizim temamıza uysun
             let theme = if self.dark { wry::Theme::Dark } else { wry::Theme::Light };
-            builder.with_theme(theme).with_browser_accelerator_keys(false).with_additional_browser_args(win::arguments(self.card))
+            let builder = builder.with_theme(theme).with_browser_accelerator_keys(false).with_additional_browser_args(win::arguments(self.card));
+            if user > 0 { builder.with_profile_name(profile(user)) } else { builder }
+        };
+        #[cfg(target_os = "macos")]
+        let builder = {
+            use wry::{WebViewBuilderExtDarwin, WebViewBuilderExtMacos};
+            match user {
+                0 if !self.private => builder,
+                _ if !self.private && mac::keeps_stores() => builder.with_data_store_identifier(mac::store_id(user)),
+                _ => builder.with_webview_configuration(mac::with_store(self.stores.entry(user).or_insert_with(mac::memory_store))),
+            }
         };
         builder
+    }
+
+    /// Ayrı kullanıcıların girişleri program kapanınca duruyor mu?
+    pub fn keeps_users(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return mac::keeps_stores();
+        #[cfg(not(target_os = "macos"))]
+        true
+    }
+
+    /// Kullanıcının verilerinin durduğu yer.
+    #[cfg(not(target_os = "macos"))]
+    fn folder_of(&self, user: u32) -> PathBuf {
+        match user {
+            0 => self.folder.clone(),
+            _ if cfg!(windows) => self.folder.join("EBWebView").join(profile(user)),
+            _ => self.folder.with_file_name(format!("web-{user}")),
+        }
+    }
+
+    /// Silinmiş kullanıcının diskte kalanlarını siler, bitince `Event::Erased` gelir. Olmazsa sonraki açılışta yine denenir.
+    pub fn erase(&self, user: u32, proxy: &EventLoopProxy<Event>) {
+        let proxy = proxy.clone();
+        let done = move |gone: bool| {
+            if gone {
+                let _ = proxy.send_event(Event::Erased(user));
+            }
+        };
+        #[cfg(target_os = "macos")]
+        mac::erase(user, done);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let folder = self.folder_of(user);
+            std::thread::spawn(move || done(!folder.exists() || std::fs::remove_dir_all(&folder).is_ok()));
+        }
+    }
+
+    /// Kullanıcının verilerini silmeye yarayan görünmez görünüm: motor silmeyi o kullanıcının bir görünümünden yapar.
+    pub fn blank(&mut self, user: u32, window: &Window) -> wry::Result<WebView> {
+        #[cfg(target_os = "linux")]
+        let fixed = self.fixed.clone();
+        let builder = self.builder(user).with_visible(false).with_focused(false).with_url("about:blank");
+        #[cfg(target_os = "linux")]
+        return Host::build(&fixed, builder, window);
+        #[cfg(not(target_os = "linux"))]
+        builder.build_as_child(window)
+    }
+
+    /// Program kapanıyor, bütün görünümler gitti.
+    pub fn close(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(hidden) = self.folder.parent().filter(|_| self.private) {
+            self.contexts.clear();
+            let _ = std::fs::remove_dir_all(hidden);
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -80,7 +185,7 @@ impl Host {
         #[cfg(any(windows, target_os = "macos"))]
         let domains = self.domains.clone();
 
-        let mut builder = self.builder().with_bounds(bounds);
+        let mut builder = self.builder(tab.user).with_bounds(bounds);
         // Sayfanın ve bizim öteki betiklerimizin önünde
         if let Some(script) = identity.script(tab.mobile) {
             builder = builder.with_initialization_script_for_main_only(script, false);
@@ -131,13 +236,16 @@ impl Host {
             post(Event::External(url));
             false
         });
-        let post = send(proxy);
+        let (post, burst) = (send(proxy), Burst::default());
         builder = builder.with_new_window_req_handler(move |url, features| {
-            // Boyut isteyen pencere (ör. "Google ile giriş") açanına bağlı kalmalı: ayrı pencere olur
-            if features.size.is_some() {
-                return NewWindowResponse::Allow;
+            // Açanına bağlı pencere sekme olamaz: boyut isteyen (ör. "Google ile giriş"), içini açanın
+            // dolduracağı boş pencere (yazdırma), yalnızca açanı yaşarken geçerli `blob:` (önizleme)
+            let bound = features.size.is_some() || url.is_empty() || url.starts_with("about:") || url.starts_with("blob:");
+            match bound {
+                true if burst.allows() => return NewWindowResponse::Allow,
+                true => {}
+                false => post(Event::Open { opener: id, url, background: false }),
             }
-            post(Event::Open { opener: id, url, background: false });
             NewWindowResponse::Deny
         });
         let post = send(proxy);
@@ -148,11 +256,15 @@ impl Host {
         });
         let post = send(proxy);
         builder = builder.with_download_completed_handler(move |url, _path, done| post(Event::DownloadDone(url, done)));
+        #[cfg(target_os = "macos")]
+        let builder = mac::catch_crash(builder, id, proxy);
 
         #[cfg(target_os = "linux")]
         let view = Host::build(&fixed, builder, window)?;
         #[cfg(target_os = "linux")]
         clip_corners(&view);
+        #[cfg(target_os = "linux")]
+        catch_crash(&view, id, proxy);
         #[cfg(not(target_os = "linux"))]
         let view = builder.build_as_child(window)?;
 
@@ -178,6 +290,7 @@ impl Host {
         tap.set_console(&view, console);
         tap.set_fake(&view, fake);
         let page = Page {
+            id,
             view,
             shown: true,
             corner: (0, 0, 0),
@@ -320,6 +433,12 @@ impl Page {
     }
 }
 
+/// Windows'ta kullanıcının WebView2 profili
+#[cfg(not(target_os = "macos"))]
+fn profile(user: u32) -> String {
+    format!("kullanici-{user}")
+}
+
 fn tracker() -> String {
     TRACKER.replace("window.webkit.messageHandlers.tuy.postMessage", "window.ipc?.postMessage")
 }
@@ -359,6 +478,19 @@ pub fn free_path(url: &str, suggested: &std::path::Path) -> PathBuf {
     free_name(&download_dir(), &name)
 }
 
+/// Sayfa yüzlerce sekme ya da pencere açamasın: beş saniyede en çok on.
+#[derive(Default)]
+pub struct Burst(Cell<(u64, u32)>);
+
+impl Burst {
+    pub fn allows(&self) -> bool {
+        let (now, (since, count)) = (crate::store::unix_now(), self.0.get());
+        let (since, count) = if now > since + 5 { (now, 0) } else { (since, count) };
+        self.0.set((since, count + 1));
+        count < 10
+    }
+}
+
 pub fn free_name(dir: &std::path::Path, name: &str) -> PathBuf {
     let clean: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
     let clean = clean.trim_matches([' ', '.']);
@@ -388,7 +520,7 @@ pub mod win {
     use webview2_com::{
         AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContainsFullScreenElementChangedEventHandler, DownloadStartingEventHandler,
         GetProcessExtendedInfosCompletedHandler,
-        NavigationCompletedEventHandler, ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
+        NavigationCompletedEventHandler, ProcessFailedEventHandler, ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
     use windows::core::{HSTRING, Interface, PWSTR, w};
@@ -465,8 +597,27 @@ pub mod win {
         unsafe { view.controller().add_AcceleratorKeyPressed(&handler, &mut token) }
     }
 
+    /// Süreci ölen görünümü (çökme, bellek yetmemesi) haber verir: motor yerine hata sayfası koyar.
+    pub fn catch_crash(view: &WebView, id: u64, proxy: &EventLoopProxy<Event>) -> windows::core::Result<()> {
+        let post = proxy.clone();
+        let mut token = 0i64;
+        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                let _ = post.send_event(Event::Crashed(id));
+            } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED && id == 0 {
+                let _ = post.send_event(Event::EngineGone);
+            }
+            Ok(())
+        }));
+        unsafe { view.webview().add_ProcessFailed(&handler, &mut token) }
+    }
+
     pub fn prepare(view: &WebView, id: u64, proxy: &EventLoopProxy<Event>, blocker: &Rc<Cell<bool>>, domains: &Rc<Vec<String>>, seen: Rc<dyn Fn(Seen)>) -> windows::core::Result<()> {
         catch_keys(view, proxy)?;
+        catch_crash(view, id, proxy)?;
         let core = view.webview();
         let mut token = 0i64;
 
@@ -692,12 +843,61 @@ pub mod mac {
         NSDictionary, NSError, NSString, NSURL, NSURLAuthenticationChallenge, NSURLAuthenticationMethodServerTrust,
         NSURLCredential, NSURLSessionAuthChallengeDisposition,
     };
-    use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKNavigation, WKNavigationDelegate, WKWebView};
+    use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKNavigation, WKNavigationDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
     use std::cell::RefCell;
     use wry::WebViewExtMacOS;
 
     thread_local! {
         static RULES: RefCell<Option<Retained<WKContentRuleList>>> = const { RefCell::new(None) };
+    }
+
+    fn main_thread() -> MainThreadMarker {
+        MainThreadMarker::new().expect("arayüz ana iş parçacığında çalışır")
+    }
+
+    /// Ayrı kullanıcının verileri diskte durabiliyor mu? macOS 14'ten beri. Öncesinde ayrıdır ama Tüy kapanınca silinir.
+    pub fn keeps_stores() -> bool {
+        objc2::class!(WKWebsiteDataStore).class_method(objc2::sel!(dataStoreForIdentifier:)).is_some()
+    }
+
+    /// Kullanıcının deposunun değişmeyen kimliği (UUID)
+    pub fn store_id(user: u32) -> [u8; 16] {
+        let mut id = *b"tuy-kullanici\0\0\0";
+        id[12..].copy_from_slice(&user.to_be_bytes());
+        // UUID'nin sürüm ve tür alanları: 8, kendi verdiğimiz sayı demektir
+        id[6] = id[6] & 0x0f | 0x80;
+        id[8] = id[8] & 0x3f | 0x80;
+        id
+    }
+
+    pub fn memory_store() -> Retained<WKWebsiteDataStore> {
+        unsafe { WKWebsiteDataStore::nonPersistentDataStore(main_thread()) }
+    }
+
+    pub fn with_store(store: &mut Retained<WKWebsiteDataStore>) -> Retained<WKWebViewConfiguration> {
+        unsafe {
+            let configuration = WKWebViewConfiguration::new(main_thread());
+            configuration.setWebsiteDataStore(store);
+            configuration
+        }
+    }
+
+    pub fn erase(user: u32, done: impl FnOnce(bool) + Send + 'static) {
+        use wry::WebViewExtDarwin;
+        if keeps_stores() {
+            WebView::remove_data_store(&store_id(user), move |result| done(result.is_ok()));
+        } else {
+            done(true);
+        }
+    }
+
+    /// Süreci ölen görünümü (çökme, bellek yetmemesi) haber verir: wry olayı üstlendiği için motor sayfayı geri getirmez.
+    pub fn catch_crash<'a>(builder: WebViewBuilder<'a>, id: u64, proxy: &EventLoopProxy<Event>) -> WebViewBuilder<'a> {
+        use wry::WebViewBuilderExtDarwin;
+        let post = proxy.clone();
+        builder.with_on_web_content_process_terminate_handler(move || {
+            let _ = post.send_event(Event::Crashed(id));
+        })
     }
 
     /// Engelleme kurallarını derler (WebKit sonucu diskte saklar); bitince `Event::RulesReady` gelir.
@@ -869,7 +1069,7 @@ pub mod mac {
     impl Delegate {
         /// wry'ın temsilcisinin önüne geçer: hata ve sertifika olayları wry'da yoktur.
         pub fn attach(view: &WebView, id: u64, proxy: EventLoopProxy<Event>, seen: Rc<dyn Fn(Seen)>) -> Retained<Delegate> {
-            let mtm = MainThreadMarker::new().expect("arayüz ana iş parçacığında çalışır");
+            let mtm = main_thread();
             let web = view.webview();
             let inner = unsafe { web.navigationDelegate() }.expect("wry temsilcisini kurmuş olmalı");
             let this = Delegate::alloc(mtm).set_ivars(Inside { id, proxy, seen, inner });
@@ -882,6 +1082,17 @@ pub mod mac {
 
 #[cfg(target_os = "linux")]
 thread_local!(static CORNER: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) });
+
+/// Süreci ölen görünümü (çökme, bellek yetmemesi) haber verir.
+#[cfg(target_os = "linux")]
+pub fn catch_crash(view: &WebView, id: u64, proxy: &EventLoopProxy<Event>) {
+    use webkit2gtk::WebViewExt;
+    use wry::WebViewExtUnix;
+    let post = proxy.clone();
+    view.webview().connect_web_process_terminated(move |_, _| {
+        let _ = post.send_event(Event::Crashed(id));
+    });
+}
 
 /// Geliştirme derlemesinde sayfa, yuvarlak köşeli bir yolun içine çizilir.
 #[cfg(target_os = "linux")]

@@ -1,6 +1,6 @@
 [package]
 name = "tuy"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Yazılımcılar için az RAM kullanan tarayıcı"

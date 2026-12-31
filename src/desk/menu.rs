@@ -9,6 +9,7 @@ use tao::event_loop::EventLoopProxy;
 const FILE: &[(&str, &str, &str)] = &[
     ("Yeni Sekme", "yeni", "Cmd+T"),
     ("Yeni Gizli Pencere", "gizli", "Cmd+Shift+N"),
+    ("Başka Kullanıcıyla Aç", "kullanici", "Cmd+Shift+K"),
     ("Kapatılan Sekmeyi Aç", "geri-al", "Cmd+Shift+T"),
     ("Adrese Git", "adres", "Cmd+L"),
     ("Komutlar", "komut", "Cmd+K"),
@@ -18,8 +19,8 @@ const FILE: &[(&str, &str, &str)] = &[
 const VIEW: &[(&str, &str, &str)] = &[
     ("Yenile", "yenile", "Cmd+R"),
     ("Önbelleksiz Yenile", "yenile-tam", "Cmd+Shift+R"),
-    ("Yakınlaştır", "yakinlik 1.1", "Cmd+="),
-    ("Uzaklaştır", "yakinlik 0.9", "Cmd+-"),
+    ("Yakınlaştır", "yakinlik +", "Cmd+="),
+    ("Uzaklaştır", "yakinlik -", "Cmd+-"),
     ("Gerçek Boyut", "yakinlik 0", "Cmd+0"),
     ("Sayfada Bul", "bul", "Cmd+F"),
     ("Sonrakini Bul", "bul-sonraki", "Cmd+G"),

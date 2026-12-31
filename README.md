@@ -95,6 +95,7 @@ Windows ve macOS sürümünde.
 
 | Yetenek | Nasıl |
 |---|---|
+| **Aynı sitede iki kullanıcı**: bir sekmede bir hesapla, ötekinde başka hesapla girişli kal ([ayrıntısı](#ayrı-kullanıcılar)) | `Ctrl+Shift+K`, `>kullanici` |
 | **API istemcisi**: istek gönder, yanıtı biçimlenmiş gör, cURL olarak kopyala | `Ctrl+E` |
 | **Kayıtlı istekler ve ortamlar** (Windows ve macOS): isteğe ad verip kaydet, `{{kok}}` gibi değişkenleri *yerel* ve *canlı* için ayrı tanımla | API istemcisinde, `>istek ad`, `>ortam canlı` |
 | **Ağ izleyici** (Windows ve macOS): sitenin yolladığı bütün istekler; süzme, başlıklar, süre çizgisi, başka siteye gidenler, engellenenler | `Ctrl+Shift+E` ya da alttaki **Ağ** |
@@ -171,6 +172,29 @@ Sonuç panoya da kopyalanır.
 | Sınırları değiştirme | `>ayarlar` |
 
 ![Sekmeler solda](docs/yan-sekmeler.png)
+
+## Ayrı kullanıcılar
+
+Aynı projede iki kullanıcıyla çalışmak için çıkış yapıp yeniden girmen gerekmez:
+
+1. Birinci kullanıcıyla her zamanki gibi gir.
+2. `Ctrl+Shift+K`'ye bas. Aynı sayfa yanındaki sekmede girişsiz açılır; orada öteki kullanıcıyla gir.
+
+![Aynı sayfa iki kullanıcıyla yan yana](docs/kullanicilar.png)
+
+İkisi de girişli kalır, Tüy'ü kapatıp açsan da. Kısayol bundan sonra aynı sayfanın iki sekmesi arasında gidip gelir. İkinci kullanıcının sekmesi renkli çizgisinden ve adından tanınır.
+
+| Yapılacak | Nasıl |
+|---|---|
+| Adıyla açma; sekmede "2" yerine "admin" yazar | `>kullanici admin`, sonradan `>kullanici-adi admin` |
+| Üçüncü kullanıcıyı ekleme, listeden seçme | sekmeye sağ tıkla: *Başka kullanıcıyla aç* |
+| Kullanıcıyı ve bütün sitelerdeki girişlerini silme | `>kullanici-sil` |
+
+- Çerezler, localStorage ve öteki site verileri ayrıdır. Geçmiş, yer imleri ve kayıtlı şifreler ortaktır.
+- O sekmeden açılan her sekme de aynı kullanıcıyla açılır.
+- İkinci kullanıcının sekmesi, aynı sayfanın sıradan bir ikinci sekmesinden yaklaşık 30 MB fazla bellek tutar (Linux'ta ölçüldü).
+- `>temizle` yalnızca o sekmedeki kullanıcının site verisini siler. Tarama verilerini silmek hepsini kapsar.
+- macOS 12 ve 13'te ikinci kullanıcının girişi Tüy kapanınca silinir. macOS 14'ten başlayarak kalıcıdır.
 
 ## Kimlik
 

@@ -145,10 +145,16 @@ pub fn from_page(text: &str) -> Option<Said> {
 pub fn kind(source: &str) -> String {
     format!(
         "((metin) => {{
-           const Eszamansiz = (async () => {{}}).constructor;
-           try {{ new Eszamansiz('await (' + metin + '\\n)'); return 'ifade'; }}
-           catch (hata) {{ if (!(hata instanceof SyntaxError)) return 'ifade'; }} // güvenlik kuralı derlemeyi engelledi
-           try {{ new Function(metin); return 'deyim'; }} catch (hata) {{ return String(hata); }}
+           let hata;
+           const derlenir = (Tur, metin) => {{
+             try {{ new Tur(metin); return true; }} catch (neden) {{ hata = neden; }}
+             // Derlemeyi sayfanın güvenlik kuralı engellediyse metin doğru sayılır, engel konsola yazılmaz
+             return !(hata instanceof SyntaxError) && (document[Symbol.for('tuy-deneme')] = true);
+           }};
+           // `function f() {{}}` ifade olarak da derlenir ama o zaman f tanımlanmaz
+           const deyim = /^\\s*(var|let|const|function|class|if|for|while|do|switch|throw|try|async\\s+function|;)(?![\\w$])/.test(metin);
+           if (!deyim && derlenir((async () => {{}}).constructor, 'await (' + metin + '\\n)')) return 'ifade';
+           return derlenir(Function, metin) ? 'deyim' : String(hata);
          }})({})",
         json!(source)
     )

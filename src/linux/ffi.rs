@@ -107,6 +107,7 @@ unsafe extern "C" {
     pub fn gtk_window_set_title(w: P, title: S);
     pub fn gtk_window_set_default_size(w: P, width: i32, height: i32);
     pub fn gtk_window_present(w: P);
+    pub fn gtk_window_unfullscreen(w: P);
     pub fn gtk_container_add(parent: P, child: P);
     pub fn gtk_container_set_border_width(w: P, width: u32);
     pub fn gtk_box_new(vertical: i32, spacing: i32) -> P;
@@ -140,6 +141,8 @@ unsafe extern "C" {
     pub fn gtk_widget_set_margin_start(w: P, px: i32);
     pub fn gtk_widget_set_margin_end(w: P, px: i32);
     pub fn gtk_widget_get_allocated_width(w: P) -> i32;
+    /// Gizli parça için 0
+    pub fn gtk_widget_get_preferred_width(w: P, least: *mut i32, natural: *mut i32);
     pub fn gtk_paned_set_position(p: P, position: i32);
     pub fn gtk_separator_new(vertical: i32) -> P;
     pub fn gtk_notebook_get_tab_pos(n: P) -> i32;
@@ -225,9 +228,9 @@ unsafe extern "C" {
     pub fn gtk_paned_pack1(p: P, child: P, resize: i32, shrink: i32);
     pub fn gtk_paned_pack2(p: P, child: P, resize: i32, shrink: i32);
     pub fn gtk_combo_box_text_new() -> P;
-    pub fn gtk_combo_box_text_append_text(c: P, text: S);
+    pub fn gtk_combo_box_text_append(c: P, id: S, text: S);
+    pub fn gtk_combo_box_set_active_id(c: P, id: S) -> i32;
     pub fn gtk_combo_box_text_get_active_text(c: P) -> *mut c_char;
-    pub fn gtk_combo_box_set_active(c: P, index: i32);
     pub fn gtk_text_view_new() -> P;
     pub fn gtk_text_view_get_buffer(v: P) -> P;
     pub fn gtk_text_view_set_editable(v: P, on: i32);
@@ -283,6 +286,8 @@ unsafe extern "C" {
     pub fn webkit_website_data_manager_fetch(m: P, types: u32, cancel: P, f: extern "C" fn(P, P, P), data: P);
     pub fn webkit_website_data_manager_fetch_finish(m: P, result: P, error: P) -> P;
     pub fn webkit_website_data_manager_remove(m: P, types: u32, list: P, cancel: P, f: P, data: P);
+    /// `since`: bu kadar mikrosaniye içinde yazılanlar, 0 = hepsi
+    pub fn webkit_website_data_manager_clear(m: P, types: u32, since: i64, cancel: P, f: P, data: P);
     pub fn webkit_website_data_get_name(d: P) -> S;
     pub fn webkit_website_data_unref(d: P);
     pub fn webkit_cookie_manager_set_persistent_storage(m: P, file: S, kind: i32);
@@ -332,6 +337,7 @@ unsafe extern "C" {
     pub fn webkit_web_view_load_uri(v: P, uri: S);
     pub fn webkit_web_view_load_plain_text(v: P, text: S);
     pub fn webkit_web_view_reload(v: P);
+    pub fn webkit_web_view_terminate_web_process(v: P);
     pub fn webkit_web_view_reload_bypass_cache(v: P);
     pub fn webkit_web_view_stop_loading(v: P);
     pub fn webkit_web_view_is_loading(v: P) -> i32;
@@ -358,6 +364,7 @@ unsafe extern "C" {
     pub fn webkit_web_view_get_back_forward_list(v: P) -> P;
     pub fn webkit_back_forward_list_get_current_item(list: P) -> P;
     pub fn webkit_web_view_go_to_back_forward_list_item(v: P, item: P);
+    pub fn webkit_web_resource_get_uri(r: P) -> S;
     pub fn webkit_web_resource_get_data(r: P, cancel: P, f: extern "C" fn(P, P, P), data: P);
     pub fn webkit_web_resource_get_data_finish(r: P, result: P, len: *mut usize, error: P) -> *mut u8;
     pub fn webkit_web_inspector_show(i: P);

@@ -58,7 +58,12 @@
     }
   };
   const soz = (olay) => yolla("error", "Yakalanmamış söz (promise): " + bicim(olay.reason), yer(olay.reason?.stack));
-  const kural = (olay) => yolla("error", `Güvenlik kuralı (CSP) engelledi: ${olay.blockedURI} (${olay.violatedDirective})`, olay.sourceFile ? `${olay.sourceFile}:${olay.lineNumber}` : "");
+  // Konsola yazılanın türüne bakarken engellenen bizim denememizdi (bkz. console::kind)
+  const deneme = Symbol.for("tuy-deneme");
+  const kural = (olay) => {
+    if (olay.blockedURI === "eval" && document[deneme]) return void delete document[deneme];
+    yolla("error", `Güvenlik kuralı (CSP) engelledi: ${olay.blockedURI} (${olay.violatedDirective})`, olay.sourceFile ? `${olay.sourceFile}:${olay.lineNumber}` : "");
+  };
   addEventListener("error", hata, true);
   addEventListener("unhandledrejection", soz);
   document.addEventListener("securitypolicyviolation", kural);

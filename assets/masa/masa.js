@@ -38,6 +38,14 @@ function kur(etiket, sinif, ...icerik) {
 }
 for (const el of document.querySelectorAll("[data-simge]")) el.append(simge(el.dataset.simge));
 
+/** Aramada karşılaştırılan yazı: büyük küçük harf ve Türkçe harf ayrılmaz, "istek" İstek'i bulur */
+const duz = (yazi) => yazi.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("ı", "i");
+/** Arama kutusuna yazılan her kelime bu metinde geçiyor mu? */
+function gecer(kutu, metin) {
+  const icinde = duz(metin);
+  return duz($(kutu).value).split(/\s+/).every((kelime) => icinde.includes(kelime));
+}
+
 /** "Ctrl+Shift+N" → macOS'te "⇧⌘N" */
 function tus(yazi) {
   if (!mac || !yazi) return yazi;
@@ -106,6 +114,10 @@ function parcaRengi([ad, , tur, id]) {
   return `hsl(${ton} ${Math.min(70, doy)}% ${durum.koyu ? 66 : 48}%)`;
 }
 const renkli = (el, renk) => (el.style.setProperty("--parca", renk), el);
+// Ayrı kullanıcının rengi numarasından gelir: ardışık numaralar birbirine benzemez, adı değişince rengi değişmez
+const KISI_TONLARI = [24, 172, 285, 335, 205, 50, 110, 0];
+const kisiBoya = (el, [no]) => (el.style.setProperty("--ton", KISI_TONLARI[(no - 2) % KISI_TONLARI.length]), el);
+const kisiNotu = ([, , ad]) => `${ad}: girişi öteki sekmelerden ayrı durur`;
 const serit = (surecler) => surecler.map((s) => {
   const el = renkli(kur("i"), parcaRengi(s));
   el.style.flexGrow = s[1];
@@ -202,7 +214,7 @@ adres.addEventListener("focus", () => {
   if (kutuTasiniyor) return;
   // Hızlı yazılan ilk harf seçilip silinmesin
   const once = adres.value;
-  setTimeout(() => adres.value === once && once !== ">" && adres.select());
+  setTimeout(() => adres.value === once && once[0] !== ">" && adres.select());
 });
 adres.addEventListener("blur", () => {
   if (kutuTasiniyor) return;
@@ -271,6 +283,9 @@ for (const el of document.querySelectorAll("[data-yaz]"))
     adres.dispatchEvent(new InputEvent("input", { inputType: "insertText" }));
   });
 $("ram").addEventListener("click", () => (panel === "ram" ? panelAc("") : yolla("komut", "ram")));
+// Kutunun odağı değişmesin: yazılan adres yerinde kalır
+$("kisi").addEventListener("mousedown", (event) => event.preventDefault());
+$("kisi").addEventListener("click", () => yolla("sekme-menu", durum.etkin));
 $("menu").addEventListener("click", () => panelAc(panel === "menu" ? "" : "menu"));
 $("panel-kapat").addEventListener("click", () => panelAc(""));
 // Windows ve macOS'te pencerenin başlığı üst satırdır: boş yerinden taşınır, çift tıklayınca büyür
@@ -350,12 +365,12 @@ function panelAc(ad) {
 }
 // Sıra öteki tarayıcılarınki gibidir. Adı boşlukla başlayan başlık yazılmaz; burada geçmeyen komut "Diğer"e düşer
 const GRUPLAR = {
-  " 1": ["yeni", "gizli"],
+  " 1": ["yeni", "kullanici", "gizli"],
   " 2": ["gecmis", "indirilenler", "yer-imleri", "sifre"],
   " 3": ["bul", "yazdir", "ekran", "tam-ekran"],
   "Geliştirme": ["ag", "konsol", "depo", "api", "istek ", "ortam ", "sahte", "not", "kimlik", "kimlik yeni", "mobil", "genislik ", "yan-yana", "bol", "izle ", "renk", "kaynak", "js", "resim"],
   "Bu sayfa": ["oku", "gece", "doldur", "temizle", "cerez ", "yerel ", "engelleyici"],
-  "Bellek ve sekmeler": ["ram", "uyut", "uyanik", "yan"],
+  "Bellek ve sekmeler": ["ram", "uyut", "uyanik", "yan", "kullanici-adi ", "kullanici-sil"],
   "İçeri al ve temizle": ["yer-imi-al", "sifre-al", "tarama-sil", "cubuk", "engelle"],
   "Dönüştürücüler": ["b64 ", "b64coz ", "url ", "urlcoz ", "jwt ", "epoch ", "hex "],
   "Diğer": [],
@@ -387,14 +402,14 @@ function menuCiz() {
   $("menu-listesi").children[1].after($("yakinlik"));
 }
 function menuSuz() {
-  const kelimeler = $("menu-suz").value.toLocaleLowerCase("tr").split(/\s+/).filter(Boolean);
+  const araniyor = !!$("menu-suz").value.trim();
   for (const grup of $("menu-listesi").querySelectorAll(".grup")) {
     const dugmeler = [...grup.querySelectorAll("button")];
-    for (const el of dugmeler) el.hidden = !kelimeler.every((k) => el.textContent.toLocaleLowerCase("tr").includes(k));
+    for (const el of dugmeler) el.hidden = !gecer("menu-suz", el.textContent);
     grup.hidden = dugmeler.every((el) => el.hidden);
-    grup.open = kelimeler.length ? true : ACIK_GRUPLAR.includes(grup.firstElementChild.textContent);
+    grup.open = araniyor || ACIK_GRUPLAR.includes(grup.firstElementChild.textContent);
   }
-  $("yakinlik").classList.toggle("aramada", !!kelimeler.length);
+  $("yakinlik").classList.toggle("aramada", araniyor);
 }
 $("menu-suz").addEventListener("input", menuSuz);
 $("menu-suz").addEventListener("keydown", (event) => {
@@ -484,6 +499,8 @@ for (const [bu, oteki] of [["panel-not", "masa-not"], ["masa-not", "panel-not"]]
     notZamani = setTimeout(notKaydet, 600);
   });
   $(bu).addEventListener("blur", notKaydet);
+  // Gizli pencere de aynı dosyaya yazar: yazmaya son hâlinden başlansın
+  $(bu).addEventListener("focus", () => notZamani || yolla("not-oku"));
 }
 
 // --- Şifreler: liste şifresiz gelir, şifrenin kendisi yalnızca istenince ---
@@ -531,8 +548,7 @@ function sifreSatiri([site, ad, burada]) {
 }
 function sifreCiz() {
   if (!sifreler) return;
-  const kelimeler = $("sifre-suz").value.toLowerCase().split(/\s+/).filter(Boolean);
-  const uyan = sifreler.kayitlar.filter(([site, ad]) => kelimeler.every((k) => `${site} ${ad}`.toLowerCase().includes(k)));
+  const uyan = sifreler.kayitlar.filter(([site, ad]) => gecer("sifre-suz", `${site} ${ad}`));
   const sirali = uyan.sort((a, b) => siteAdi(a[0]).localeCompare(siteAdi(b[0]), "tr") || a[1].localeCompare(b[1], "tr"));
   const burada = sirali.filter((k) => k[2]);
   const oteki = sirali.filter((k) => !k[2]);
@@ -693,9 +709,7 @@ function agUyar(v) {
   const bilinen = TURLER.some(([tur]) => tur && tur === v.tur);
   if (agTur && (agTur === "diger" ? bilinen : agTur !== v.tur)) return false;
   if ($("ag-ucuncu").classList.contains("secili") && !v.ucuncu) return false;
-  const kelimeler = $("ag-suz").value.toLowerCase().split(/\s+/).filter(Boolean);
-  const metin = `${v.adres} ${v.yontem} ${v.durum || ""} ${v.engel ? "engellendi" : ""} ${v.hata ? "hata " + v.hata : ""}`.toLowerCase();
-  return kelimeler.every((kelime) => metin.includes(kelime));
+  return gecer("ag-suz", `${v.adres} ${v.yontem} ${v.durum || ""} ${v.engel ? "engellendi" : ""} ${v.hata ? "hata " + v.hata : ""}`);
 }
 function agSatiri(v) {
   const yol = v.adres.replace(/^[a-z]+:\/\/[^/?#]*/, "");
@@ -873,7 +887,7 @@ let yazilanYeri = 0;
 function konsolUyar(v) {
   const kendi = v.tur === "giris" || v.tur === "sonuc";
   if (konsolTur && !kendi && konsolTur !== (v.tur === "info" ? "log" : v.tur)) return false;
-  return `${v.metin} ${v.kaynak}`.toLowerCase().includes($("konsol-suz").value.trim().toLowerCase());
+  return gecer("konsol-suz", `${v.metin} ${v.kaynak}`);
 }
 function konsolSatiri(v) {
   // "http://site/js/app.js?v=3:12" → "app.js:12"; dosya adı yoksa "/:12"
@@ -949,8 +963,7 @@ function depoCiz() {
     el.textContent = DEPOLAR.find(([tur]) => tur === el.dataset.tur)[1] + (liste?.length ? ` ${liste.length}` : "");
   }
   $("depo-bas").replaceChildren(...(cerez ? ["Ad", "Değer", "Alan adı", "Biter", "Özellik"] : ["Ad", "Değer", "Boyut"]).map((ad) => kur("span", "", ad)));
-  const aranan = $("depo-suz").value.trim().toLowerCase();
-  const satirlar = depoSatirlari().filter((v) => `${v.ad}=${v.deger}`.toLowerCase().includes(aranan));
+  const satirlar = depoSatirlari().filter((v) => gecer("depo-suz", `${v.ad}=${v.deger}`));
   const kutu = $("depo-satirlar");
   const yer = kutu.scrollTop;
   kutu.replaceChildren(
@@ -1137,9 +1150,11 @@ addEventListener("keydown", (event) => {
   yolla("tus", mac ? event.metaKey : event.ctrlKey, event.shiftKey, event.altKey, ad);
 });
 addEventListener("contextmenu", (event) => event.target.closest("input, textarea, pre, code") || event.preventDefault());
-// Arayüzün üstüne bırakılan bağlantı ya da dosya yeni adres olur, arayüzü değiştirmez
-addEventListener("dragover", (event) => event.preventDefault());
+// Arayüzün üstüne bırakılan bağlantı ya da dosya yeni adres olur, arayüzü değiştirmez. Yazı kutularına yazı taşınabilir
+const kutuya = (event) => event.target !== adres && event.target.closest?.("input, textarea") && !event.dataTransfer.types.includes("Files");
+addEventListener("dragover", (event) => kutuya(event) || event.preventDefault());
 addEventListener("drop", (event) => {
+  if (kutuya(event)) return;
   event.preventDefault();
   const url = event.dataTransfer.getData("text/uri-list").split("\n")[0] || event.dataTransfer.getData("text");
   if (url) git(url);
@@ -1160,7 +1175,7 @@ function sekmeleriCiz() {
     const yari = !durum.bolme ? "" : s.id === durum.bolme.sol ? " sol" : etkin || s.id === durum.bolme.es ? " sag" : "";
     const sekme = kur("div", "sekme" + (etkin ? " etkin" : yari ? " gorunen" : "") + yari + (s.uyuyor ? " uyuyor" : "") + (tasima?.suruklendi && tasima.id === s.id ? " tasiniyor" : ""));
     sekme.dataset.id = s.id;
-    sekme.title = (s.adres ? `${s.ad}\n${s.adres}` : s.ad) + (s.uyuyor ? "\n(uykuda, bellek kullanmıyor)" : "") + (s.uyanik ? "\n(uyutulmaz)" : "") + (etkin && !durum.yan && !bos ? `\nAdresi görmek ve değiştirmek için tıkla (${tus("Ctrl+L")})` : "");
+    sekme.title = (s.adres ? `${s.ad}\n${s.adres}` : s.ad) + (s.kullanici ? `\n${kisiNotu(s.kullanici)}` : "") + (s.uyuyor ? "\n(uykuda, bellek kullanmıyor)" : "") + (s.uyanik ? "\n(uyutulmaz)" : "") + (etkin && !durum.yan && !bos ? `\nAdresi görmek ve değiştirmek için tıkla (${tus("Ctrl+L")})` : "");
     let resim = simge(!s.yerel ? "yer" : YEREL_SIMGELER[s.ad] || "not");
     if (s.yukleniyor) {
       resim = kur("span", "donen");
@@ -1176,6 +1191,10 @@ function sekmeleriCiz() {
     kapat.title = "Sekmeyi kapat";
     kapat.addEventListener("click", (event) => (event.stopPropagation(), yolla("kapat", s.id)));
     sekme.append(resim, kur("span", "ad", s.ad));
+    if (s.kullanici) {
+      kisiBoya(sekme, s.kullanici).classList.add("kisili");
+      sekme.append(kur("span", "kisi", s.kullanici[1]));
+    }
     const kapi = !etkin && YEREL.test(s.adres || "") && /^https?:\/\/[^/?#]*(:\d+)/.exec(s.adres);
     if (kapi) sekme.append(kur("span", "kapi", kapi[1]));
     // Hangi sitede olduğun hep görünsün: başlığı site yazar, alan adını motor
@@ -1325,7 +1344,8 @@ function masaIstekleri() {
   );
 }
 function bosCiz() {
-  $("altyazi").textContent = durum.gizli ? "Gizli pencere: kapanınca çerez, geçmiş ve oturum silinir" : "";
+  const kisi = durum.tur === "bos" ? durum.kisi : durum.sekmeler.find((s) => s.id === durum.bolme.es)?.kullanici;
+  $("altyazi").textContent = kisi ? kisiNotu(kisi) : durum.gizli ? "Gizli pencere: kapanınca çerez, geçmiş ve oturum silinir" : "";
   bellekCiz();
   masaIstekleri();
   $("ipucu-bol").hidden = !!durum.bolme;
@@ -1352,6 +1372,12 @@ function bosCiz() {
 }
 const tasinma = kur("div", "tasinma", kur("span", "soluk", "Chrome, Edge ya da Brave kullanıyorsan:"), dugme("Yer imlerini al", () => yolla("komut", "yer-imi-al")), dugme("Şifrelerini al", () => yolla("komut", "sifre")));
 function kilitCiz() {
+  const kisi = durum.kisi;
+  $("kisi").hidden = !kisi;
+  if (kisi) {
+    kisiBoya($("kisi"), kisi).textContent = kisi[1];
+    $("kisi").title = kisiNotu(kisi);
+  }
   const yerel = YEREL.test(durum.adres);
   const kilit = $("kilit");
   kilit.className = "";
@@ -1445,11 +1471,7 @@ function silmeAc(acik) {
   $("silme").hidden = !acik;
   if (acik) $("silme").reset();
 }
-const arananlar = () => $("yonetim-suz").value.toLocaleLowerCase("tr").split(/\s+/).filter(Boolean);
-const uyar = (...metin) => {
-  const hepsi = metin.join(" ").toLocaleLowerCase("tr");
-  return arananlar().every((kelime) => hepsi.includes(kelime));
-};
+const uyar = (...metin) => gecer("yonetim-suz", metin.join(" "));
 function sayfaAc(el, url) {
   el.addEventListener("click", (event) => yolla("komut", (event.ctrlKey || event.metaKey ? "yeni " : "git ") + url));
   el.addEventListener("auxclick", (event) => event.button === 1 && yolla("komut", "yeni " + url));
@@ -1465,7 +1487,7 @@ function eminMisin(yazi, soru, is) {
   el.addEventListener("blur", () => (delete el.dataset.emin, (el.textContent = yazi)));
   return el;
 }
-const bosYazi = (yazi) => kur("p", "bos-yazi", arananlar().length ? "Aramaya uyan kayıt yok." : yazi);
+const bosYazi = (yazi) => kur("p", "bos-yazi", $("yonetim-suz").value.trim() ? "Aramaya uyan kayıt yok." : yazi);
 function dahasi(kalan) {
   return kalan > 0 ? [dugme(`${kalan} kayıt daha`, () => ((yonetimBoyu += 1000), yonetimCiz()))] : [];
 }
@@ -1643,6 +1665,7 @@ window.tuy = {
     const kutuda = document.activeElement === adres && [adres.selectionStart, adres.selectionEnd];
     const once = durum;
     durum = yeni;
+    yeni.kisi = yeni.sekmeler.find((s) => s.id === yeni.etkin)?.kullanici;
     if (tasima && !yeni.sekmeler.some((s) => s.id === tasima.id)) tasima = null;
     const degisti = (...adlar) => !once || adlar.some((ad) => JSON.stringify(once[ad]) !== JSON.stringify(yeni[ad]));
     if (degisti("etkin")) adresAcik = false;
@@ -1651,7 +1674,7 @@ window.tuy = {
     // Önceki sekmede açık kalan liste yenisinin üstünde durmasın
     if (degisti("etkin")) onerileriKapat();
     if (degisti("etkin", "adres") && (degisti("etkin") || document.activeElement !== adres)) adresYaz(yeni.adres);
-    if (degisti("etkin", "tur", "adres")) kilitCiz();
+    if (degisti("etkin", "tur", "adres", "kisi")) kilitCiz();
     if (degisti("etkin", "tur")) $("bul").hidden = true;
     if (degisti("koyu")) document.documentElement.dataset.tema = yeni.koyu ? "koyu" : "acik";
     document.body.toggleAttribute("data-buyuk", !!yeni.buyuk);
@@ -1665,7 +1688,7 @@ window.tuy = {
       bellekGecmisi.push(yeni.ram);
       if (bellekGecmisi.length > 60) bellekGecmisi.shift();
     }
-    if ((yeni.tur === "bos" || yeni.bolme?.tur === "bos") && degisti("tur", "etkin", "bolme", "sunucular", "yer_imleri", "ziyaretler", "ram", "surecler", "gizli", "koyu", "renk", ...(yeni.bolme ? ["sekmeler"] : []))) bosCiz();
+    if ((yeni.tur === "bos" || yeni.bolme?.tur === "bos") && degisti("tur", "etkin", "bolme", "sunucular", "yer_imleri", "ziyaretler", "ram", "surecler", "gizli", "koyu", "renk", "kisi", ...(yeni.bolme ? ["sekmeler"] : []))) bosCiz();
     if (degisti("tur", "etkin", "adres") && (yeni.tur === "yonetim" || once?.tur === "yonetim")) yonetimAc();
     if (yeni.tur === "metin" && degisti("etkin", "metin")) $("metin").firstElementChild.textContent = yeni.metin;
     const hata = yeni.hata ? [...yeni.hata, yeni.adres] : yeni.bolme?.hata;
@@ -1938,7 +1961,7 @@ window.tuy = {
     kutu.hidden = false;
   },
   notlar(metin) {
-    $("panel-not").value = $("masa-not").value = metin;
+    if (!notZamani) $("panel-not").value = $("masa-not").value = metin;
   },
   panel(ad) {
     // Aynı kısayol açar ve kapatır
@@ -1953,11 +1976,11 @@ window.tuy = {
     // Ekranı henüz görünmeyen alan, durum gelince odaklanır
     odakBekleyen = (alan === "istek" && durum?.tur !== "api") || (alan === "yonetim" && durum?.tur !== "yonetim") ? alan : "";
     if (odakBekleyen) return;
-    if (alan === "adres" || alan === "komut") {
+    if (alan === "adres" || alan[0] === ">") {
       adresAc(true);
-      if (alan === "komut") {
-        adres.value = ">";
-        yolla("yaz", ">");
+      if (alan[0] === ">") {
+        adres.value = yazilan = alan;
+        yolla("yaz", alan);
       }
       adres.focus();
     } else if (alan === "yonetim") {

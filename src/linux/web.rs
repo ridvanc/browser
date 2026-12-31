@@ -1,9 +1,10 @@
 //! WebKit: bellek ayarları, görünüm oluşturma ve sayfadan gelen olaylar.
 
-use super::app::{App, Tab, app, close_later, now};
+use super::app::{App, Tab, app, close_later, defer, now};
 use super::ffi::*;
 use super::ui;
 use crate::{address, blocker, store};
+use std::path::PathBuf;
 
 const TRACKER: &str = include_str!("../../assets/takip.js");
 const JSON_VIEW: &str = include_str!("../../assets/json.js");
@@ -22,39 +23,53 @@ pub const ALT: u32 = 8;
 
 // --- Ortak bağlam ---
 
-/// Bütün sekmelerin paylaştığı bağlam. RAM'i kısan WebKit ayarları burada.
-/// Web bağlamı ilk sayfada kurulur: boş pencere ağ süreci bile açmaz.
-fn context(app: &App) -> P {
-    if app.context.get().is_null() {
-        create_context(app);
-    }
-    app.context.get()
+/// Kullanıcının bütün sekmelerinin paylaştığı bağlam: çerezleri, depoları, önbelleği.
+/// İlk sayfasında kurulur: boş pencere ağ süreci bile açmaz.
+fn context(app: &App, user: u32) -> P {
+    let known = app.contexts.borrow().iter().find(|(id, _)| *id == user).map(|(_, context)| *context);
+    known.unwrap_or_else(|| {
+        let context = create_context(app, user);
+        app.contexts.borrow_mut().push((user, context));
+        context
+    })
 }
 
-fn create_context(app: &App) {
+/// Kullanıcının veri ve önbellek klasörü.
+pub fn folders(app: &App, user: u32) -> (PathBuf, PathBuf) {
+    let of = |base: &PathBuf| if user == 0 { base.clone() } else { base.join("kullanicilar").join(user.to_string()) };
+    (of(&app.paths.data), of(&app.paths.cache))
+}
+
+/// RAM'i kısan WebKit ayarları burada.
+fn create_context(app: &App, user: u32) -> P {
+    let (data, cache) = folders(app, user);
     unsafe {
         // Sınıra yaklaşan süreç önbelleklerini ve JS çöpünü boşaltır.
         // Öldürme eşiği 0'dır: sayfa hiçbir zaman zorla kapatılmaz.
         let web_pressure = pressure(app.settings.page_mb);
-        let network_pressure = pressure(100);
-        webkit_website_data_manager_set_memory_pressure_settings(network_pressure);
-        webkit_memory_pressure_settings_free(network_pressure);
+        // Ağ süreci bütün kullanıcıların ortağıdır, ayarı ilk bağlamdan önce verilir
+        if app.contexts.borrow().is_empty() {
+            let network_pressure = pressure(100);
+            webkit_website_data_manager_set_memory_pressure_settings(network_pressure);
+            webkit_memory_pressure_settings_free(network_pressure);
+        }
 
         let manager = if app.private {
             webkit_website_data_manager_new_ephemeral()
         } else {
             data_manager_new(
                 c("base-data-directory").as_ptr(),
-                c(&app.paths.data.join("webkit").to_string_lossy()).as_ptr(),
+                c(&data.join("webkit").to_string_lossy()).as_ptr(),
                 c("base-cache-directory").as_ptr(),
-                c(&app.paths.cache.join("webkit").to_string_lossy()).as_ptr(),
+                c(&cache.join("webkit").to_string_lossy()).as_ptr(),
                 NULL,
             )
         };
         webkit_website_data_manager_set_itp_enabled(manager, 1);
         if !app.private {
             let cookies = webkit_website_data_manager_get_cookie_manager(manager);
-            let file = c(&app.paths.data.join("cerezler.sqlite").to_string_lossy());
+            let _ = std::fs::create_dir_all(&data);
+            let file = c(&data.join("cerezler.sqlite").to_string_lossy());
             webkit_cookie_manager_set_persistent_storage(cookies, file.as_ptr(), 1);
         }
         let context = new_with_2(
@@ -77,10 +92,10 @@ fn create_context(app: &App) {
         }
         on3(context, c("download-started").as_ptr(), on_download, app.data(), NULL, 0);
         if !app.private {
-            let icons = c(&app.paths.cache.join("simgeler").to_string_lossy());
+            let icons = c(&cache.join("simgeler").to_string_lossy());
             webkit_web_context_set_favicon_database_directory(context, icons.as_ptr());
         }
-        app.context.set(context);
+        context
     }
 }
 
@@ -96,8 +111,13 @@ fn pressure(limit_mb: u32) -> P {
     }
 }
 
-/// WebKit, korumalı alanı kuramazsa sayfa açamaz. Önceden denemek o durumu yakalar.
+/// WebKit, korumalı alanı kuramazsa sayfa açamaz. Önceden (bir kez) denemek o durumu yakalar.
 fn sandbox_works() -> bool {
+    static WORKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WORKS.get_or_init(try_sandbox)
+}
+
+fn try_sandbox() -> bool {
     let run = |command: &str| {
         let mut status = 1;
         // Çıktıyı yutmak için sh; komutlar sabit metindir
@@ -198,7 +218,7 @@ pub fn create_view(app: &App, id: u64, related: P) -> P {
         let settings = webkit_settings_new();
         apply_settings(settings, &tab, app.settings.gpu);
         let (key, value) =
-            if related.is_null() { ("web-context", context(app)) } else { ("related-view", related) };
+            if related.is_null() { ("web-context", context(app, tab.user)) } else { ("related-view", related) };
         let view = new_with_3(
             webkit_web_view_get_type(),
             c(key).as_ptr(),
@@ -232,6 +252,7 @@ pub fn create_view(app: &App, id: u64, related: P) -> P {
 
         app.change(id, |t| t.view = view);
         set_width(view, tab.width);
+        webkit_web_view_set_zoom_level(view, tab.zoom);
         gtk_box_pack_start(tab.page, view, 1, 1, 0);
         gtk_widget_show(view);
         view
@@ -387,7 +408,9 @@ extern "C" fn on_load(view: P, event: i32, data: P) {
     if event == 2 {
         app.change(tab.id, |t| {
             t.dirty = false;
-            t.title = String::new();
+            if t.text.is_empty() {
+                t.title = String::new();
+            }
         });
         remember(app, &tab.url, "");
         ui::refresh_label(app, tab.id);
@@ -402,7 +425,7 @@ extern "C" fn on_load(view: P, event: i32, data: P) {
 
 fn remember(app: &App, url: &str, title: &str) {
     if !app.private {
-        store::visit(&mut app.history.borrow_mut(), url, title, super::app::now());
+        store::visit(&mut app.history.borrow_mut(), url, title, store::unix_now());
         app.history_changed.set(true);
     }
 }
@@ -416,9 +439,32 @@ extern "C" fn on_close(view: P, data: P) {
 
 extern "C" fn on_terminated(view: P, _reason: i32, data: P) {
     let app = app(data);
-    if view == app.active_view() {
-        ui::status(app, "Sayfa beklenmedik şekilde kapandı. F5 ile yeniden yükleyebilirsin.", 15);
+    let Some(tab) = app.tab_of_view(view) else { return };
+    lost_fullscreen(app, view);
+    // Yüklenir yüklenmez yine ölen sayfa durmadan denenmesin
+    let (last, when) = app.crash.replace((tab.id, now()));
+    let again = last == tab.id && now() - when < 20;
+    let active = tab.id == app.active.get();
+    if active && again {
+        return ui::status(app, "Sayfa yine beklenmedik şekilde kapandı. F5 ile yeniden yükleyebilirsin.", 15);
     }
+    if active {
+        ui::status(app, "Sayfa beklenmedik şekilde kapandı, yeniden yükleniyor", 7);
+    }
+    // Arkadaki sekme uyumuş sayılır, seçilince sayfası gelir. Ötekiler yeni görünümle hemen gelir: çöken
+    // görünüm eski durumunda kalır (ör. kendini hâlâ tam ekranda sanır)
+    let wake = active || (tab.keep_awake && !again);
+    defer(app, &format!("{}{}", tab.id, if wake { "+" } else { "" }), |app, job| {
+        let id = job.trim_end_matches('+').parse::<u64>().unwrap_or(0);
+        app.drop_view(id);
+        // Arkadaki sekme bu arada öne gelmiş olabilir
+        if job.ends_with('+') || id == app.active.get() {
+            app.wake(id);
+        }
+        if id == app.active.get() && !app.active_view().is_null() {
+            unsafe { gtk_widget_grab_focus(app.active_view()) };
+        }
+    });
 }
 
 extern "C" fn on_hover(_view: P, hit: P, _modifiers: u32, data: P) {
@@ -431,25 +477,44 @@ extern "C" fn on_hover(_view: P, hit: P, _modifiers: u32, data: P) {
     }
 }
 
-extern "C" fn on_fullscreen(_view: P, data: P) -> i32 {
-    ui::show_bars(app(data), false);
+extern "C" fn on_fullscreen(view: P, data: P) -> i32 {
+    let app = app(data);
+    app.full.set(view);
+    app.entered_full.set((view, now()));
+    ui::show_bars(app, false);
     0
 }
 
 extern "C" fn on_leave_fullscreen(_view: P, data: P) -> i32 {
+    app(data).full.set(NULL);
     ui::show_bars(app(data), true);
     0
+}
+
+/// Tam ekrandaki sayfa kapandı ya da çöktü: motor pencereyi öyle bırakır.
+pub fn lost_fullscreen(app: &App, view: P) {
+    if !view.is_null() && view == app.full.get() {
+        app.full.set(NULL);
+        ui::show_bars(app, true);
+        unsafe { gtk_window_unfullscreen(app.ui.get().window) };
+    }
+}
+
+pub fn leave_fullscreen(view: P) {
+    if !view.is_null() {
+        run_script(view, "document.exitFullscreen()");
+    }
 }
 
 extern "C" fn on_create(view: P, _action: P, data: P) -> P {
     let app = app(data);
     match app.tab_of_view(view) {
-        Some(tab) => app.open_related(tab.id, view),
+        Some(tab) => app.open_related(&tab),
         None => NULL,
     }
 }
 
-extern "C" fn on_policy(_view: P, decision: P, kind: i32, data: P) -> i32 {
+extern "C" fn on_policy(view: P, decision: P, kind: i32, data: P) -> i32 {
     let app = app(data);
     unsafe {
         // 2 = sunucunun yanıtı: gösteremediğimiz türleri indir
@@ -481,7 +546,7 @@ extern "C" fn on_policy(_view: P, decision: P, kind: i32, data: P) -> i32 {
         if clicked && (middle || (control && webkit_navigation_action_get_mouse_button(action) == 1)) {
             webkit_policy_decision_ignore(decision);
             let shift = webkit_navigation_action_get_modifiers(action) & SHIFT != 0;
-            app.open(&url, shift);
+            app.open_for(app.tab_of_view(view).map_or(0, |t| t.user), &url, shift);
             return 1;
         }
     }
@@ -526,12 +591,13 @@ extern "C" fn on_tls_error(view: P, uri: S, certificate: P, _errors: u32, data: 
     let app = app(data);
     let url = text(uri);
     let host = address::host_of(&url);
+    let user = app.tab_of_view(view).map_or(0, |t| t.user);
     if !address::is_loopback(host) {
         ui::status(app, "Sertifika geçersiz: bağlantı güvenli değil, sayfa açılmadı.", 15);
         return 0;
     }
     unsafe {
-        webkit_web_context_allow_tls_certificate_for_host(context(app), certificate, c(host).as_ptr());
+        webkit_web_context_allow_tls_certificate_for_host(context(app, user), certificate, c(host).as_ptr());
         webkit_web_view_load_uri(view, c(&url).as_ptr());
     }
     1
@@ -608,9 +674,18 @@ const ALL_DATA: u32 = (1 << 14) - 1;
 
 /// Yalnızca açık sitenin çerez, önbellek ve depolarını siler, sonra sayfayı yeniler.
 pub fn clear_site(app: &App) {
+    let user = app.active_tab().map_or(0, |t| t.user);
     unsafe {
-        let manager = webkit_web_context_get_website_data_manager(context(app));
+        let manager = webkit_web_context_get_website_data_manager(context(app, user));
         webkit_website_data_manager_fetch(manager, ALL_DATA, NULL, on_site_data, app.data());
+    }
+}
+
+/// Kullanıcının bütün sitelerdeki çerez ve depolarını siler; arkada yürür.
+pub fn clear_user(app: &App, user: u32) {
+    unsafe {
+        let manager = webkit_web_context_get_website_data_manager(context(app, user));
+        webkit_website_data_manager_clear(manager, ALL_DATA, 0, NULL, NULL, NULL);
     }
 }
 
@@ -679,11 +754,12 @@ pub fn set_night(view: P, on: bool) {
 }
 
 pub fn read_mode(view: P) {
-    unsafe {
-        let world = c("tuy");
-        let script = c(READER);
-        webkit_web_view_evaluate_javascript(view, script.as_ptr(), -1, world.as_ptr(), std::ptr::null(), NULL, NULL, NULL);
-    }
+    run_script(view, READER);
+}
+
+/// Betiği sayfanınkilerden ayrı dünyada çalıştırır.
+fn run_script(view: P, script: &str) {
+    unsafe { webkit_web_view_evaluate_javascript(view, c(script).as_ptr(), -1, c("tuy").as_ptr(), std::ptr::null(), NULL, NULL, NULL) };
 }
 
 /// Sayfanın tamamını (yalnızca görünen kısmını değil) PNG olarak kaydeder.
@@ -744,10 +820,8 @@ extern "C" fn on_source(resource: P, result: P, data: P) {
         g_free(bytes as P);
         copy
     };
-    let id = app.open("about:blank", true);
-    if let Some(tab) = app.tab(id) {
-        unsafe { webkit_web_view_load_plain_text(tab.view, c(&source).as_ptr()) };
-    }
+    let host = address::host_of(&text(unsafe { webkit_web_resource_get_uri(resource) })).to_string();
+    app.show_text(&format!("Kaynak: {host}"), &source);
 }
 
 pub fn reload(app: &App, bypass_cache: bool) {

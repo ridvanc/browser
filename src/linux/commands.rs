@@ -2,8 +2,8 @@
 
 use super::app::App;
 use super::ffi::*;
-use super::{api, ui, web};
-use crate::{address, catalog, tools};
+use super::{api, ui, user, web};
+use crate::{address, catalog, store, tools};
 
 const HELP: &str = include_str!("../../assets/yardim.txt");
 
@@ -18,6 +18,9 @@ pub fn run(app: &App, command: &str) {
     match name {
         "yeni" => ui::new_tab(app),
         "gizli" => private_window(app),
+        "kullanici" => user::open_as(app, argument),
+        "kullanici-adi" => user::rename(app, argument),
+        "kullanici-sil" => user::remove(app, argument),
         "bul" => ui::show_find(app),
         "yazdir" => ui::print(app),
         "not" => ui::toggle_notes(app),
@@ -78,7 +81,7 @@ pub fn run(app: &App, command: &str) {
         "engelle" => {
             let path = app.paths.blocklist();
             if !path.exists() {
-                crate::store::save(&path, "# Satır başına bir alan adı. Yeniden başlatınca geçerli olur.\n");
+                store::save(&path, "# Satır başına bir alan adı. Yeniden başlatınca geçerli olur.\n");
             }
             open_path(app, &path);
         }
@@ -145,9 +148,7 @@ fn tell(app: &App, on_text: &str, off_text: &str, on: bool) {
 }
 
 fn tool(app: &App, name: &str, argument: &str) {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    let secs = secs.map(|d| d.as_secs()).unwrap_or(0);
-    match tools::run(name, argument, secs) {
+    match tools::run(name, argument, store::unix_now()) {
         Some(Ok(result)) => {
             ui::copy(&result);
             ui::status(app, &format!("{result}\n(panoya kopyalandı)"), 12);
@@ -179,14 +180,11 @@ fn set_width(app: &App, width: i32) {
 }
 
 fn open_path(app: &App, path: &std::path::Path) {
-    let uri = format!("file://{}", path.to_string_lossy());
+    // Yoldaki boşluk, "#" ve Türkçe harfler adreste kodlanır
+    let uri = address::as_url(&path.to_string_lossy()).unwrap_or_default();
     unsafe { gtk_show_uri_on_window(app.ui.get().window, c(&uri).as_ptr(), 0, NULL) };
 }
 
 fn help(app: &App) {
-    let help = catalog::without(HELP, catalog::NOT_ON_GTK);
-    let id = app.open("about:blank", true);
-    if let Some(tab) = app.tab(id) {
-        unsafe { webkit_web_view_load_plain_text(tab.view, c(&help).as_ptr()) };
-    }
+    app.show_text("Yardım", &catalog::without(HELP, catalog::NOT_ON_GTK));
 }

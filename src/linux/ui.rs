@@ -1,7 +1,7 @@
 //! Pencere: araç çubuğu, sekmeler, başlangıç ekranı ve klavye kısayolları.
 //! Arayüz bilerek yereldir; web ile yazılsaydı her pencere fazladan bir WebKit süreci isterdi.
 
-use super::app::{App, Ui, app, close_later, now};
+use super::app::{App, Tab, Ui, app, close_later, now};
 use super::ffi::*;
 use super::web::{self, ALT, CONTROL, SHIFT};
 use super::{api, commands, start};
@@ -11,6 +11,9 @@ const DARK: &str = include_str!("../../assets/koyu.css");
 const LIGHT: &str = include_str!("../../assets/acik.css");
 const STYLE: &str = include_str!("../../assets/stil.css");
 const LOGO: &str = include_str!("../../assets/tuy.svg");
+
+/// Ayrı kullanıcıların renkleri, numara sırasıyla: ardışık olanlar birbirine benzemez
+const PEOPLE: [&str; 8] = ["#e08a3c", "#2fb3a0", "#a874e8", "#e0609a", "#4a9be0", "#c9a227", "#5fb04a", "#dc5f5a"];
 
 pub const HORIZONTAL: i32 = 0;
 pub const VERTICAL: i32 = 1;
@@ -105,7 +108,8 @@ pub fn build_window(app: &App) {
             g_object_unref(icon);
         }
 
-        let css = format!("{}{STYLE}", if app.settings.dark { DARK } else { LIGHT });
+        let people: String = PEOPLE.iter().enumerate().map(|(i, color)| format!(".kisi.k{i} {{ color: mix(@yazi, {color}, 0.7); background: alpha({color}, 0.22); }} .kisili.k{i} {{ border-color: {color}; }}\n")).collect();
+        let css = format!("{}{STYLE}{people}", if app.settings.dark { DARK } else { LIGHT });
         let provider = gtk_css_provider_new();
         gtk_css_provider_load_from_data(provider, c(&css).as_ptr(), -1, NULL);
         gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), provider, 600);
@@ -234,7 +238,6 @@ pub fn build_window(app: &App) {
             find_entry,
             status,
         });
-        api::set_text(notes, store::load(&app.paths.notes()).trim_end_matches('\n'));
         gtk_widget_show_all(window);
         g_timeout_add_seconds(10, on_tick, app.data());
         g_timeout_add_seconds(2, on_first_tick, app.data());
@@ -282,6 +285,7 @@ pub fn fit_tabs(app: &App) {
     /// Sekmenin yazı dışında kapladığı yer: simge, boşluklar; ikincisinde kapatma düğmesi de var
     const SMALL: i32 = 45;
     const FULL: i32 = 72;
+    const GAP: i32 = 7;
     let ui = app.ui.get();
     let tabs = app.tabs.borrow();
     if tabs.is_empty() || ui.strip.is_null() || app.quitting.get() {
@@ -305,6 +309,17 @@ pub fn fit_tabs(app: &App) {
             others.min(TEXT)
         };
         unsafe {
+            // Kullanıcının adı yazıdan yer alır; sığmıyorsa yalnızca renkli çizgisi kalır
+            let mut badge = 0;
+            if tab.user > 0 {
+                gtk_widget_show(tab.badge);
+                gtk_widget_get_preferred_width(tab.badge, std::ptr::null_mut(), &mut badge);
+            }
+            let named = tab.user > 0 && (active || text - badge - GAP >= 28);
+            if !named {
+                gtk_widget_hide(tab.badge);
+            }
+            let text = if named { (text - badge - GAP).max(28) } else { text };
             gtk_widget_set_size_request(tab.label, text.max(28), -1);
             if text >= 28 { gtk_widget_show(tab.label) } else { gtk_widget_hide(tab.label) }
             if roomy || active { gtk_widget_show(tab.close) } else { gtk_widget_hide(tab.close) }
@@ -473,7 +488,7 @@ pub fn submit(app: &App, typed: &str) {
 }
 
 /// Adres çubuğuna odaklanır; `prefix` verilirse onu yazar.
-fn focus_entry(app: &App, prefix: &str) {
+pub fn focus_entry(app: &App, prefix: &str) {
     let entry = app.ui.get().entry;
     unsafe {
         gtk_widget_grab_focus(entry);
@@ -548,27 +563,34 @@ extern "C" fn on_suggestion(_completion: P, model: P, iter: P, data: P) -> i32 {
 
 pub struct TabLabel {
     pub outer: P,
+    pub row: P,
     pub icon: P,
     pub text: P,
+    pub badge: P,
     pub close: P,
 }
 
 pub fn tab_label(app: &App) -> TabLabel {
     unsafe {
         let outer = gtk_event_box_new();
+        // Aralık: fit_tabs içindeki GAP
         let row = gtk_box_new(HORIZONTAL, 7);
         let icon = gtk_image_new();
         let text = label("", "");
         gtk_label_set_ellipsize(text, 3);
         gtk_label_set_width_chars(text, 3);
+        let badge = label("", "kisi");
+        gtk_widget_set_valign(badge, 3);
+        gtk_widget_set_no_show_all(badge, 1);
         let close = icon_button("window-close-symbolic", "Sekmeyi kapat (Ctrl+W)", on_tab_close, app);
         gtk_box_pack_start(row, icon, 0, 0, 0);
         gtk_box_pack_start(row, text, 1, 1, 0);
+        gtk_box_pack_start(row, badge, 0, 0, 0);
         gtk_box_pack_start(row, close, 0, 0, 0);
         gtk_container_add(outer, row);
         ask3(outer, c("button-press-event").as_ptr(), on_tab_press, app.data(), NULL, 0);
         gtk_widget_show_all(outer);
-        TabLabel { outer, icon, text, close }
+        TabLabel { outer, row, icon, text, badge, close }
     }
 }
 
@@ -586,7 +608,14 @@ pub fn refresh_label(app: &App, id: u64) {
     };
     let asleep = tab.view.is_null() && !native;
     let shown = if tab.keep_awake { format!("● {name}") } else { name.to_string() };
-    let tip = if asleep { format!("{name}\n{}\nUyuyor: 0 MB", tab.url) } else { format!("{name}\n{}", tab.url) };
+    let mut tip = format!("{name}\n{}", tab.url);
+    if tab.user > 0 {
+        tip = format!("{}\n{}: girişi öteki sekmelerden ayrı durur", tip.trim(), app.users.borrow().name(tab.user));
+    }
+    if asleep {
+        tip.push_str("\nUyuyor: 0 MB");
+    }
+    show_user(app, &tab);
     unsafe {
         gtk_label_set_text(tab.label, c(&shown).as_ptr());
         gtk_widget_set_tooltip_text(tab.label_box, c(tip.trim()).as_ptr());
@@ -608,6 +637,27 @@ pub fn refresh_label(app: &App, id: u64) {
                 gtk_style_context_remove_class(style, c("uyuyor").as_ptr());
             }
         }
+    }
+}
+
+/// Ayrı kullanıcının sekmesi: altında renkli çizgi, içinde adı. Dar sekmede çizgi kalır.
+fn show_user(app: &App, tab: &Tab) {
+    unsafe {
+        for (widget, class) in [(tab.label_row, "kisili"), (tab.badge, "kisi")] {
+            let style = gtk_widget_get_style_context(widget);
+            for i in 0..PEOPLE.len() {
+                gtk_style_context_remove_class(style, c(&format!("k{i}")).as_ptr());
+            }
+            if tab.user > 0 {
+                gtk_style_context_add_class(style, c(class).as_ptr());
+                gtk_style_context_add_class(style, c(&format!("k{}", (tab.user as usize - 2) % PEOPLE.len())).as_ptr());
+            } else {
+                gtk_style_context_remove_class(style, c(class).as_ptr());
+            }
+        }
+        let name = app.users.borrow().short(tab.user);
+        let name = if name.chars().count() > 9 { format!("{}…", name.chars().take(8).collect::<String>()) } else { name };
+        gtk_label_set_text(tab.badge, c(&name).as_ptr());
     }
 }
 
@@ -643,14 +693,37 @@ extern "C" fn on_tab_press(outer: P, event: P, data: P) -> i32 {
     let app = app(data);
     let mut button = 0u32;
     unsafe { gdk_event_get_button(event, &mut button) };
-    if button != 2 {
+    if button != 2 && button != 3 {
         return 0;
     }
     let found = app.tabs.borrow().iter().find(|t| t.label_box == outer).map(|t| t.id);
-    if let Some(id) = found {
-        close_later(app, id);
+    match found {
+        Some(id) if button == 2 => close_later(app, id),
+        Some(id) => tab_menu(app, id),
+        None => {}
     }
     1
+}
+
+/// Sekmenin sağ tık menüsü: sayfayı başka kullanıcıyla açmak. Komutlar etkin sekmeye işlediğinden sekme de seçilir.
+fn tab_menu(app: &App, id: u64) {
+    app.select(id);
+    let Some(tab) = app.tab(id) else { return };
+    let users = app.users.borrow().clone();
+    let mut rows = vec![("Başka kullanıcıyla aç".to_string(), String::new())];
+    for user in [0].into_iter().chain(users.ids()).filter(|user| *user != tab.user) {
+        // Kullanıcı yokken tek satır yeter
+        if !users.ids().is_empty() {
+            rows.push((users.name(user), format!("kullanici {}", user.max(1))));
+        }
+    }
+    rows.push(("Yeni kullanıcı".to_string(), "kullanici yeni".to_string()));
+    if tab.user > 0 {
+        let name = users.name(tab.user);
+        rows.extend([(String::new(), String::new()), (format!("Adını değiştir: {name}"), "kullanici-adi".to_string()), (format!("Sil: {name}…"), "kullanici-sil".to_string())]);
+    }
+    let rows: Vec<(&str, &str, &str)> = rows.iter().map(|(name, command)| (name.as_str(), "", command.as_str())).collect();
+    menu(app, tab.label_box, &rows);
 }
 
 extern "C" fn on_switch(_notebook: P, page: P, _index: u32, data: P) {
@@ -761,25 +834,32 @@ pub fn ram_popover(app: &App) {
 
 // --- Menü ---
 
-const MENU: [&str; 15] = [
-    "yeni", "gizli", "", "bul", "oku", "gece", "ekran", "yazdir", "", "api", "not", "mobil", "yan", "", "yardim",
+const MENU: [&str; 16] = [
+    "yeni", "kullanici", "gizli", "", "bul", "oku", "gece", "ekran", "yazdir", "", "api", "not", "mobil", "yan", "", "yardim",
 ];
 
 extern "C" fn on_menu(_: P, data: P) {
     let app = app(data);
+    let rows = MENU.map(|name| catalog::LIST.iter().find(|(n, _, _)| *n == name).map_or(("", "", ""), |(name, meaning, key)| (*meaning, *key, *name)));
+    menu(app, app.ui.get().menu, &rows);
+}
+
+/// `at`in altında açılan menü. Satırlar (yazı, kısayol, komut); komutu olmayan başlık, yazısı da olmayan çizgidir.
+fn menu(app: &App, at: P, rows: &[(&str, &str, &str)]) {
     unsafe {
-        let popover = gtk_popover_new(app.ui.get().menu);
+        let popover = gtk_popover_new(at);
         let column = gtk_box_new(VERTICAL, 1);
         add_class(column, "anamenu");
-        for name in MENU {
-            let Some((_, meaning, key)) = catalog::LIST.iter().find(|(n, _, _)| *n == name) else {
-                gtk_box_pack_start(column, gtk_separator_new(HORIZONTAL), 0, 0, 4);
+        for (meaning, key, command) in rows {
+            if command.is_empty() {
+                let line = if meaning.is_empty() { gtk_separator_new(HORIZONTAL) } else { label(meaning, "soluk") };
+                gtk_box_pack_start(column, line, 0, 0, 4);
                 continue;
-            };
+            }
             let row = gtk_box_new(HORIZONTAL, 30);
             gtk_box_pack_start(row, label(meaning, ""), 1, 1, 0);
             gtk_box_pack_start(row, label(key, "kisayol"), 0, 0, 0);
-            let button = button_with(row, "", name);
+            let button = button_with(row, "", command);
             // Önce menü kapanır, sonra komut çalışır
             on2(button, c("clicked").as_ptr(), on_menu_close, popover, NULL, 0);
             click(button, "clicked", on_menu_item, app);
@@ -809,6 +889,10 @@ pub fn toggle_notes(app: &App) {
             save_notes(app);
             gtk_widget_hide(ui.side);
         } else {
+            // Gizli pencere de aynı dosyaya yazar: son hâli gelsin
+            let text = store::load(&app.paths.notes()).trim_end_matches('\n').to_string();
+            api::set_text(ui.notes, &text);
+            *app.saved_notes.borrow_mut() = text;
             gtk_widget_show(ui.side);
             gtk_widget_grab_focus(ui.notes);
         }
@@ -820,10 +904,11 @@ pub fn save_notes(app: &App) {
     if notes.is_null() || unsafe { gtk_widget_get_visible(app.ui.get().side) } == 0 {
         return;
     }
-    let path = app.paths.notes();
-    let written = format!("{}\n", api::get_text(notes));
-    if written != store::load(&path) {
-        store::save(&path, &written);
+    let written = api::get_text(notes);
+    // Değişmemişse yazılmaz: öteki pencerede yazılanın üstüne eskisi binmesin
+    if *app.saved_notes.borrow() != written {
+        store::save(&app.paths.notes(), &format!("{written}\n"));
+        *app.saved_notes.borrow_mut() = written;
     }
 }
 
@@ -1003,6 +1088,7 @@ fn key_action(app: &App, key: u32, control: bool, shift: bool, alt: bool) -> boo
             ('w', false) => close_later(app, id),
             ('l', false) => focus_entry(app, ""),
             ('k', false) => focus_entry(app, ">"),
+            ('k', true) => commands::run(app, "kullanici"),
             ('r', false) => web::reload(app, false),
             ('r', true) => web::reload(app, true),
             ('f', false) => show_find(app),
@@ -1091,6 +1177,7 @@ fn zoom(app: &App, factor: f64) {
     let current = unsafe { webkit_web_view_get_zoom_level(view) };
     let level = if factor == 0.0 { 1.0 } else { (current * factor).clamp(0.3, 5.0) };
     unsafe { webkit_web_view_set_zoom_level(view, level) };
+    app.change(app.active.get(), |t| t.zoom = level);
     status(app, &format!("%{:.0}", level * 100.0), 1);
 }
 

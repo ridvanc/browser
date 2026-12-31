@@ -12,7 +12,7 @@ const KEYS: [(&str, &str); 8] = [
     ("Ctrl+K", "Komutlar"),
     ("Ctrl+F", "Sayfada bul"),
     ("Ctrl+E", "API istemcisi"),
-    ("Ctrl+J", "Not defteri"),
+    ("Ctrl+Shift+Y", "Not defteri"),
     ("Ctrl+B", "Yan sekmeler"),
     ("F12", "Geliştirici araçları"),
 ];
@@ -154,10 +154,11 @@ pub fn suggestions(app: &App, typed: &str) -> Vec<(String, String)> {
     let mut open = Vec::new();
     for tab in app.tabs.borrow().iter() {
         if tab.id != app.active.get() && !tab.url.is_empty() {
-            open.push((tab.id, Page::new(&tab.url, &tab.title)));
+            open.push((tab.id, Page::new(&tab.url, &app.users.borrow().mark(tab.user, &tab.title))));
         }
     }
     let mut rows = catalog::suggestions(typed, &open, &app.bookmarks.borrow(), &app.history.borrow());
-    rows.retain(|(_, value)| !catalog::NOT_ON_GTK.contains(&value.trim_start_matches('>').trim()));
+    // Ekrandan renk alma burada yok; `>renk #ee6633` var
+    rows.retain(|(_, value)| value != ">renk" && !catalog::NOT_ON_GTK.contains(&value.trim_start_matches('>').trim()));
     rows
 }

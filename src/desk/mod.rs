@@ -24,12 +24,14 @@ mod saved;
 mod split;
 mod system;
 mod tap;
+mod user;
 mod vault;
 
 use crate::address::{self, Input};
 use crate::curl::{self, Request};
 use crate::sleep::{self, Limits, TabState};
-use crate::store::{self, Page as Entry, Paths, Settings};
+use crate::store::{self, Page as Entry, Paths, Settings, unix_now as now};
+use crate::users::Users;
 use crate::watch::{self, Watch};
 use crate::{blocker, catalog, tools};
 use console::Said;
@@ -39,18 +41,18 @@ use library::Download;
 use page::{Host, Page};
 use saved::Saved;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use split::{Split, kind};
 use system::Share;
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event as Native, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{ResizeDirection, Theme, Window, WindowBuilder};
-use wry::{Rect, WebContext, WebView};
+use wry::{Rect, WebView};
 
 const HELP: &str = include_str!("../../assets/yardim.txt");
 const READER: &str = include_str!("../../assets/oku.js");
@@ -108,10 +110,17 @@ pub enum Event {
     DownloadTick,
     /// Sayfa tam ekran istedi ya da bıraktı
     Full(u64, bool),
+    /// Görünümün süreci öldü: çöktü ya da sistem belleğini geri aldı. Arayüzün numarası 0'dır
+    Crashed(u64),
+    /// Motorun ana süreci kapandı, bütün görünümler gitti
+    #[cfg(windows)]
+    EngineGone,
     #[cfg(windows)]
     Processes(Vec<system::Known>),
     Answer(Value),
     Servers(Vec<(u16, String)>),
+    /// İzlenen klasör tarandı: (klasör, içeriğinin özeti)
+    Scanned(PathBuf, u64),
     Arguments(Vec<String>),
     State(mpsc::Sender<String>),
     Source(String, String),
@@ -140,6 +149,8 @@ pub enum Event {
     ShowDrawer,
     /// Çerezler silindi, sekme yeni kimliğiyle açılabilir
     Wake(u64),
+    /// Silinen kullanıcının verileri de diskten gitti
+    Erased(u32),
     /// Sitenin çerezleri silindi, sıra sayfanın depolarında
     CookiesCleared(u64),
     #[allow(dead_code)] // yalnızca macOS
@@ -149,6 +160,8 @@ pub enum Event {
 
 pub struct Tab {
     pub id: u64,
+    /// Kimin çerezleri ve site verileriyle açık (bkz. `users`)
+    pub user: u32,
     pub url: String,
     title: String,
     icon: String,
@@ -193,6 +206,7 @@ impl Tab {
     fn new(id: u64, url: &str, title: &str) -> Tab {
         Tab {
             id,
+            user: 0,
             url: url.to_string(),
             title: title.to_string(),
             icon: String::new(),
@@ -270,6 +284,10 @@ struct Desk {
     private: bool,
     active: u64,
     next_id: u64,
+    users: Users,
+    /// Bir kullanıcının verilerini silmekte olan görünmez görünümler
+    clearing: Vec<(Instant, WebView)>,
+    /// Üçüncü sütunu kullanıcının numarasıdır
     closed: Vec<Entry>,
     bookmarks: Vec<Entry>,
     history: Vec<Entry>,
@@ -277,6 +295,7 @@ struct Desk {
     session: String,
     waiting: Vec<(u64, u16)>,
     watching: Option<Watch>,
+    scanning: bool,
     servers: Vec<(u16, String)>,
     /// Sayfanın çevresindeki boşluklar: sol, üst, sağ, alt, geçici kayma
     insets: [f64; 6],
@@ -290,7 +309,7 @@ struct Desk {
     offer: String,
     find: String,
     /// Sayfaların art arda açtığı sekmeler: (saniye, adet)
-    burst: (u64, u32),
+    burst: page::Burst,
     capturing: bool,
     /// Bu penceredeki sahte yanıtlar; her sekmede geçerlidir
     fakes: Vec<fake::Rule>,
@@ -340,6 +359,8 @@ struct Desk {
     full_window: bool,
     /// Tam ekran isteyen sekme, yoksa 0
     full_page: u64,
+    /// Sayfası çöken sekmeler ve son çökme anları
+    crashes: BTreeMap<u64, Instant>,
     last_tick: Instant,
     quit: bool,
     /// Sekmesi kapanmış ama indirmesi süren görünümler: görünüm silinirse indirme de yarıda kalır
@@ -347,18 +368,6 @@ struct Desk {
     /// İndirme sürerken kapatmak istendi, soruldu
     asked_to_leave: Option<Instant>,
     closed_down: bool,
-}
-
-fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-}
-
-/// Yazılan dosya yolu; baştaki `~` ev klasörüdür.
-fn from_home(text: &str) -> PathBuf {
-    match text.strip_prefix('~') {
-        Some(rest) => store::home().join(rest.trim_start_matches(['/', '\\'])),
-        None => PathBuf::from(text),
-    }
 }
 
 fn is_native(url: &str) -> bool {
@@ -532,15 +541,19 @@ impl Desk {
             fixed.show_all();
             fixed
         };
-        let mut host = Host {
-            context: WebContext::new(Some(paths.data.join("web"))),
+        let domains = if settings.blocker { domains } else { Vec::new() };
+        let mut host = Host::new(
+            &paths.data,
             private,
-            card: settings.card,
-            dark: settings.dark,
-            domains: Rc::new(if settings.blocker { domains } else { Vec::new() }),
+            &settings,
+            domains,
             #[cfg(target_os = "linux")]
             fixed,
-        };
+        );
+        let users = Users::parse(&store::load(&paths.users()));
+        if !private {
+            users.removed().iter().for_each(|user| host.erase(*user, &proxy));
+        }
 
         let html = interface(settings.dark);
         let post = proxy.clone();
@@ -549,7 +562,7 @@ impl Desk {
         let fixed = host.fixed.clone();
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
         let builder = host
-            .builder()
+            .builder(0)
             .with_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: size.into() })
             .with_background_color(if settings.dark { (0x18, 0x1b, 0x21, 255) } else { (0xe8, 0xea, 0xef, 255) })
             .with_custom_protocol("tuy".to_string(), move |_, _| {
@@ -571,6 +584,8 @@ impl Desk {
                 let _ = post.send_event(Event::Ui(request.body().clone()));
             })
             .with_url("tuy://arayuz/");
+        #[cfg(target_os = "macos")]
+        let builder = page::mac::catch_crash(builder, 0, &proxy);
         #[cfg(target_os = "linux")]
         let ui = Host::build(&fixed, builder, &window);
         #[cfg(not(target_os = "linux"))]
@@ -583,7 +598,9 @@ impl Desk {
             Err(error) => fatal(&format!("Arayüz açılamadı: {error}")),
         };
         #[cfg(windows)]
-        let _ = page::win::catch_keys(&ui, &proxy);
+        let _ = page::win::catch_keys(&ui, &proxy).and_then(|()| page::win::catch_crash(&ui, 0, &proxy));
+        #[cfg(target_os = "linux")]
+        page::catch_crash(&ui, 0, &proxy);
 
         let side = settings.side_tabs;
         let mut known = Identity::parse(&store::load(&paths.identity()));
@@ -604,6 +621,8 @@ impl Desk {
             private,
             active: 0,
             next_id: 1,
+            users,
+            clearing: Vec::new(),
             closed: Vec::new(),
             bookmarks: store::parse_pages(&store::load(&paths.bookmarks())),
             history: if private { Vec::new() } else { store::parse_pages(&store::load(&paths.history())) },
@@ -611,6 +630,7 @@ impl Desk {
             session: String::new(),
             waiting: Vec::new(),
             watching: None,
+            scanning: false,
             servers: Vec::new(),
             insets: [8.0, 46.0, 8.0, 40.0, 0.0, 12.0],
             #[cfg(windows)]
@@ -621,7 +641,7 @@ impl Desk {
             pushed: String::new(),
             offer: String::new(),
             find: String::new(),
-            burst: (0, 0),
+            burst: page::Burst::default(),
             capturing: false,
             drawer: String::new(),
             fakes: Vec::new(),
@@ -653,7 +673,8 @@ impl Desk {
             repeated: None,
             full_window: false,
             full_page: 0,
-            last_tick: Instant::now() - Duration::from_secs(8),
+            crashes: BTreeMap::new(),
+            last_tick: Instant::now().checked_sub(Duration::from_secs(8)).unwrap_or_else(Instant::now),
             quit: false,
             finishing: Vec::new(),
             asked_to_leave: None,
@@ -691,10 +712,10 @@ impl Desk {
     }
 
     /// Yeni sekme; `opener` varsa onun yanına, yoksa sona.
-    fn add(&mut self, url: &str, title: &str, opener: u64) -> u64 {
+    fn add(&mut self, url: &str, title: &str, opener: u64, user: u32) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        let tab = Tab::new(id, url, title);
+        let tab = Tab { user, ..Tab::new(id, url, title) };
         let at = self.tabs.iter().position(|t| t.id == opener).map(|i| i + 1).unwrap_or(self.tabs.len());
         self.tabs.insert(at, tab);
         self.keep_together(0);
@@ -702,7 +723,7 @@ impl Desk {
     }
 
     fn open(&mut self, url: &str) -> u64 {
-        let id = self.add(url, "", 0);
+        let id = self.add(url, "", 0, 0);
         self.select(id);
         id
     }
@@ -874,7 +895,7 @@ impl Desk {
         }
         if wipe {
             // Silme arkada yürür; sayfa eski çerezlerle açılmasın diye biraz beklenir
-            if let Err(error) = self.ui.clear_all_browsing_data() {
+            if let Err(error) = self.clear_everyone() {
                 return self.note(&format!("Çerezler silinemedi: {error}"), 8);
             }
             let proxy = self.proxy.clone();
@@ -929,7 +950,7 @@ impl Desk {
         self.waiting.retain(|w| w.0 != id);
         let other = self.leave_split(id);
         if !is_native(&tab.url) && !self.private {
-            self.closed.push(Entry::new(&tab.url, &tab.title));
+            self.closed.push(Entry { extra: Desk::user_mark(tab.user), ..Entry::new(&tab.url, &tab.title) });
             if self.closed.len() > 20 {
                 self.closed.remove(0);
             }
@@ -1002,13 +1023,13 @@ impl Desk {
             self.note("Önce bir site aç", 4);
             return;
         };
-        let (of, url, js, blocker) = (tab.id, tab.url.clone(), tab.js, tab.blocker);
+        let (of, url, user, js, blocker) = (tab.id, tab.url.clone(), tab.user, tab.js, tab.blocker);
         self.suggest = None;
         let mut others = Vec::new();
         for bounds in &bounds[..bounds.len() - 1] {
             let id = self.next_id;
             self.next_id += 1;
-            let copy = Tab { js, blocker, zoom: scale, ..Tab::new(id, &url, "") };
+            let copy = Tab { user, js, blocker, zoom: scale, ..Tab::new(id, &url, "") };
             match self.host.open(&self.window, &self.proxy, &copy, &self.settings, &self.identity, fake::script(&self.fakes).as_deref(), *bounds) {
                 Ok(page) => others.push(page),
                 Err(error) => return self.note(&format!("Açılamadı: {error}"), 7),
@@ -1163,31 +1184,42 @@ impl Desk {
         self.last_tick = Instant::now();
         self.forget_old_question();
         self.drop_old_suggestion();
+        self.end_clearing();
         for (id, port) in self.waiting.clone() {
             if system::is_listening(port) {
                 let url = self.tab(id).map(|t| t.url.clone()).unwrap_or_default();
                 self.load(id, &url);
             }
         }
-        if let Some(watching) = self.watching.clone() {
-            let mark = watch::mark(&watching.directory);
-            match self.tab(watching.tab) {
-                None => self.watching = None,
-                Some(tab) if mark != watching.mark => {
-                    if let Some(page) = &tab.page {
-                        page.reload(true);
-                    }
-                    self.watching = Some(Watch { mark, ..watching });
-                }
-                _ => {}
-            }
-        }
+        self.scan();
         self.measure();
         self.sleep_by(self.settings.limits, self.total_mb());
         if self.current().is_some_and(|t| t.url.is_empty()) || self.partner().is_some_and(|id| self.tabs.iter().any(|t| t.id == id && t.url.is_empty())) {
             self.look_for_servers();
         }
         self.save();
+    }
+
+    /// İzlenen klasörü arkada tarar: ağ klasöründe (Windows'tan WSL'e bakmak gibi) saniyeler sürebilir.
+    fn scan(&mut self) {
+        self.watching = self.watching.take().filter(|watching| self.tabs.iter().any(|t| t.id == watching.tab));
+        let Some(watching) = self.watching.as_ref().filter(|_| !self.scanning) else { return };
+        let (directory, proxy) = (watching.directory.clone(), self.proxy.clone());
+        self.scanning = true;
+        std::thread::spawn(move || {
+            let mark = watch::mark(&directory);
+            let _ = proxy.send_event(Event::Scanned(directory, mark));
+        });
+    }
+
+    fn scanned(&mut self, directory: PathBuf, mark: u64) {
+        self.scanning = false;
+        let Some(watching) = self.watching.as_mut().filter(|watching| watching.directory == directory) else { return };
+        let changed = watching.mark.replace(mark).is_some_and(|before| before != mark);
+        let id = watching.tab;
+        if let Some(page) = self.tab(id).and_then(|t| t.page.as_ref()).filter(|_| changed) {
+            page.reload(true);
+        }
     }
 
     fn look_for_servers(&self) {
@@ -1205,17 +1237,17 @@ impl Desk {
         }
         if self.history_changed {
             self.history_changed = false;
-            store::save(&self.paths.history(), &store::format_pages(&self.history));
+            store::save_quick(&self.paths.history(), &store::format_pages(&self.history));
         }
         let mut pages = Vec::new();
         for tab in self.tabs.iter().filter(|t| !t.url.is_empty() && t.url != TEXT_PAGE) {
             // "*" etkin sekmeyi gösterir
             let star = if tab.id == self.active { "*" } else { "" };
-            pages.push(Entry::new(&format!("{star}{}", tab.url), &tab.title));
+            pages.push(Entry { extra: Desk::user_mark(tab.user), ..Entry::new(&format!("{star}{}", tab.url), &tab.title) });
         }
         let session = store::format_pages(&pages);
         if session != self.session {
-            store::save(&self.paths.session(), &session);
+            store::save_quick(&self.paths.session(), &session);
             self.session = session;
         }
     }
@@ -1227,12 +1259,14 @@ impl Desk {
                 Some(url) => (url, true),
                 None => (entry.url.as_str(), false),
             };
-            let id = self.add(url, &entry.title, 0);
+            let user = self.users.settle(entry.extra.parse::<u32>().unwrap_or(0));
+            let id = self.add(url, &entry.title, 0, user);
             if was_active || active == 0 {
                 active = id;
             }
         }
         self.active = active;
+        self.save_users();
     }
 
     fn close_down(&mut self) {
@@ -1246,6 +1280,8 @@ impl Desk {
         }
         self.tabs.clear();
         self.finishing.clear();
+        self.clearing.clear();
+        self.host.close();
         self.quit = true;
     }
 
@@ -1360,6 +1396,18 @@ impl Desk {
             Event::DownloadDone(url, done) => self.download_done(&url, done),
             Event::DownloadTick => self.download_tick(),
             Event::Full(id, on) => self.page_full(id, on),
+            Event::Crashed(id) => self.crashed(id),
+            #[cfg(windows)]
+            Event::EngineGone => {
+                use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+                self.save();
+                // Kapanırken Windows motoru bizden önce durdurabilir
+                if self.quit || unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) } != 0 {
+                    std::process::exit(0);
+                }
+                let tabs = if self.private { "" } else { ": sekmelerin geri gelir" };
+                fatal(&format!("Microsoft Edge WebView2 beklenmedik şekilde kapandı.\n\nTüy'ü yeniden aç{tabs}."));
+            }
             #[cfg(windows)]
             Event::Processes(known) => {
                 self.processes = known;
@@ -1430,6 +1478,10 @@ impl Desk {
                 self.wake(id);
                 self.place();
             }
+            Event::Erased(user) => {
+                self.users.forget(user);
+                self.save_users();
+            }
             Event::CookiesCleared(id) => self.clear_storage(id),
             Event::Capture(id, size) => self.capture(id, &size),
             Event::CaptureReady(id) => self.capture_now(id, (0.0, 0.0)),
@@ -1445,6 +1497,7 @@ impl Desk {
                     }
                 }
             }
+            Event::Scanned(directory, mark) => self.scanned(directory, mark),
             Event::Tick => {
                 self.drop_old_suggestion();
                 self.measure();
@@ -1486,7 +1539,7 @@ impl Desk {
             self.suggest = None;
         }
         let Some(tab) = self.tab(id) else { return };
-        if url.is_empty() || url == "about:blank" {
+        if url.is_empty() || url == "about:blank" || url.starts_with("chrome-error:") {
             return;
         }
         if address::host_of(url) != address::host_of(&tab.url) {
@@ -1502,6 +1555,45 @@ impl Desk {
         if !private {
             store::visit(&mut self.history, url, "", now());
             self.history_changed = true;
+        }
+    }
+
+    /// Süreci ölen sayfa ekrandaysa yeniden yüklenir, arkadaysa uyumuş sayılır.
+    fn crashed(&mut self, id: u64) {
+        // Yüklenir yüklenmez yine ölen sayfa durmadan denenmesin
+        let again = self.crashes.insert(id, Instant::now()).is_some_and(|last| last.elapsed() < Duration::from_secs(20));
+        if id == 0 {
+            if again {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            // Arayüz yüklenince "hazir" der, her şey ona baştan gönderilir
+            self.ready = false;
+            let _ = self.ui.reload();
+            return;
+        }
+        if self.full_page == id {
+            self.page_full(id, false);
+        }
+        let visible = self.is_visible(id);
+        let Some(tab) = self.tab(id) else {
+            // Yan yana açılan genişliklerden biri
+            let others = self.compare.iter().flat_map(|c| &c.others);
+            return others.filter(|page| page.id == id && !again).for_each(|page| page.reload(false));
+        };
+        if !visible && (again || !tab.keep_awake) {
+            return self.sleep(id);
+        }
+        let Some(page) = &tab.page else { return };
+        tab.dirty = false;
+        tab.loading = !again;
+        if !again {
+            tab.return_to = tab.scroll;
+            page.reload(false);
+        }
+        match (visible, again) {
+            (true, true) => self.note("Sayfa yine beklenmedik şekilde kapandı. F5 ile yeniden yükleyebilirsin", 12),
+            (true, false) => self.note("Sayfa beklenmedik şekilde kapandı, yeniden yüklendi", 7),
+            _ => {}
         }
     }
 
@@ -1537,9 +1629,10 @@ impl Desk {
                     }
                 }
             }
-            "simge" if value.starts_with("http://") || value.starts_with("https://") => {
-                tab.icon = value.to_string();
-                tab.had_page = true;
+            "simge" => {
+                let usable = ["http://", "https://", "data:image/"].iter().any(|start| value.starts_with(start));
+                tab.icon = if usable { value.to_string() } else { String::new() };
+                tab.had_page |= usable;
             }
             "renk" if value.is_empty() || (value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit())) => tab.tint = value.to_string(),
             "arka" => self.open_from_page(id, value, true),
@@ -1566,16 +1659,13 @@ impl Desk {
     }
 
     fn open_from_page(&mut self, opener: u64, url: &str, background: bool) {
-        // Sayfa yüzlerce sekme açamasın
-        let second = now();
-        if second > self.burst.0 + 5 {
-            self.burst = (second, 0);
-        }
-        self.burst.1 += 1;
-        if self.burst.1 > 10 || !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("about:")) {
+        let (user, from_disk) = self.tab(opener).map_or((0, false), |t| (t.user, t.url.starts_with("file:")));
+        // Diskteki sayfayı yalnızca diskteki sayfa açabilir
+        let allowed = ["http://", "https://", "about:"].iter().any(|start| url.starts_with(start)) || (from_disk && url.starts_with("file:"));
+        if !allowed || !self.burst.allows() {
             return;
         }
-        let id = self.add(url, "", opener);
+        let id = self.add(url, "", opener, user);
         if background {
             if self.settings.load_in_background {
                 self.wake(id);
@@ -1603,7 +1693,10 @@ impl Desk {
                 }
                 self.show_saved();
                 self.show_fakes();
-                self.tell_ui("notlar", &json!(store::load(&self.paths.notes()).trim_end_matches('\n')));
+                self.show_notes();
+                if !self.drawer.is_empty() {
+                    self.tell_ui("cekmeceAc", &json!(self.drawer));
+                }
                 self.place();
                 self.focus();
                 self.soon(1500);
@@ -1704,6 +1797,7 @@ impl Desk {
             "sifre-sor-yine" => self.ask_again(&text(1)),
             "sifre-al" => self.choose_import(),
             "sifre-dosya-sil" => self.delete_imported(),
+            "not-oku" => self.show_notes(),
             "not-yaz" => store::save(&self.paths.notes(), &format!("{}\n", text(1))),
             "dis" => {
                 // Yalnızca az önce sorulan adres açılabilir
@@ -2046,7 +2140,7 @@ impl Desk {
                 }
             }
             "sahte" => self.tell_ui("agSahte", &json!(n)),
-            "sekme" => _ = self.open(&request.url),
+            "sekme" => self.open_from_page(self.active, &request.url, false),
             _ => {}
         }
     }
@@ -2056,6 +2150,10 @@ impl Desk {
     fn fill_request(&self, request: &Request) {
         let body = curl::pretty_json(&request.body).unwrap_or(request.body.clone());
         self.tell_ui("istek", &json!([request.method, request.url, request.headers, body, ""]));
+    }
+
+    fn show_notes(&self) {
+        self.tell_ui("notlar", &json!(store::load(&self.paths.notes()).trim_end_matches('\n')));
     }
 
     fn saved(&self) -> Result<Saved, String> {
@@ -2129,10 +2227,8 @@ impl Desk {
             return;
         }
         if !self.private {
-            // Çerezler oturum anahtarıdır: son istek dosyasına yazılmaz
-            let lines: Vec<&str> = request.headers.lines().filter(|line| !line.trim_start().to_ascii_lowercase().starts_with("cookie:")).collect();
-            let kept = Request { headers: lines.join("\n"), ..request.clone() };
-            store::save(&self.paths.request(), &curl::format(&kept));
+            let kept = Request { headers: curl::without_cookies(&request.headers), ..request.clone() };
+            store::save_quick(&self.paths.request(), &curl::format(&kept));
         }
         let proxy = self.proxy.clone();
         let request = match self.expand(&request) {
@@ -2165,6 +2261,9 @@ impl Desk {
                 }
             }
             "sekme-is" => self.tab_action(argument),
+            "kullanici" => self.open_as(id, argument),
+            "kullanici-adi" => self.rename_user(argument),
+            "kullanici-sil" => self.remove_user(id, argument),
             "ag-is" | "indirme" => {
                 let (action, n) = argument.split_once(' ').unwrap_or((argument, ""));
                 let n = n.parse::<u64>().unwrap_or(0);
@@ -2175,8 +2274,7 @@ impl Desk {
             "indirme-klasoru" => system::open_external(&page::download_dir().to_string_lossy()),
             "yer-imleri" => self.open_bookmarks(argument),
             "yer-imi-sil" => {
-                self.bookmarks.retain(|b| b.url != argument);
-                self.save_bookmarks();
+                self.change_bookmarks(|all| all.retain(|b| b.url != argument));
             }
             "yer-imi-al" => self.bring_bookmarks(argument),
             "cubuk" => {
@@ -2202,7 +2300,7 @@ impl Desk {
             "cik" => self.leave(),
             "geri-al" => {
                 if let Some(entry) = self.closed.pop() {
-                    let id = self.add(&entry.url, &entry.title, 0);
+                    let id = self.add(&entry.url, &entry.title, 0, entry.extra.parse::<u32>().unwrap_or(0));
                     self.select(id);
                 }
             }
@@ -2221,7 +2319,7 @@ impl Desk {
                 self.select(next);
             }
             "adres" => self.focus_ui("adres"),
-            "komut" => self.focus_ui("komut"),
+            "komut" => self.focus_ui(">"),
             "bul" => self.focus_ui("bul"),
             "bul-sonraki" => self.find_again(false),
             "bul-onceki" => self.find_again(true),
@@ -2239,7 +2337,7 @@ impl Desk {
                 self.tell_ui("panel", &json!("sifre"));
             }
             "sifre-al" if argument.is_empty() => self.choose_import(),
-            "sifre-al" => self.import_logins(from_home(argument)),
+            "sifre-al" => self.import_logins(store::from_home(argument)),
             // Sorudaki "Kaydet" düğmesinin klavye karşılığı
             "sifre-kaydet" => self.answer_question("kaydet", None),
             "doldur" => self.fill_login(None),
@@ -2277,9 +2375,13 @@ impl Desk {
                 }
             }
             "yakinlik" => {
-                let factor = argument.parse::<f64>().unwrap_or(0.0);
                 if let Some(Tab { page: Some(page), zoom, .. }) = self.tab(id) {
-                    *zoom = if factor == 0.0 { 1.0 } else { (*zoom * factor).clamp(0.3, 4.0) };
+                    *zoom = match argument {
+                        "+" => *zoom * 1.1,
+                        "-" => *zoom / 1.1,
+                        _ => 1.0,
+                    }
+                    .clamp(0.3, 4.0);
                     let _ = page.view.zoom(*zoom);
                     let shown = format!("%{:.0}", *zoom * 100.0);
                     self.place();
@@ -2313,7 +2415,7 @@ impl Desk {
             "istek" => self.open_saved(argument, true),
             "ortam" => {
                 let all = saved::environments(&store::load(&self.paths.variables()));
-                match all.iter().find(|name| name.to_lowercase() == argument.to_lowercase()) {
+                match all.iter().find(|name| store::plain(name) == store::plain(argument)) {
                     Some(name) => {
                         self.change_saved(|saved| saved.environment = name.clone());
                         self.note(&format!("Ortam: {name}"), 3);
@@ -2497,14 +2599,7 @@ impl Desk {
         let Some(tab) = self.current().filter(|t| !is_native(&t.url)) else { return };
         let entry = Entry::new(&tab.url, &tab.title);
         let url = entry.url.clone();
-        let before = self.bookmarks.len();
-        self.bookmarks.retain(|b| b.url != entry.url);
-        let added = self.bookmarks.len() == before;
-        if added {
-            self.bookmarks.push(entry);
-        }
-        store::save(&self.paths.bookmarks(), &store::format_pages(&self.bookmarks));
-        if added {
+        if self.change_bookmarks(|all| store::toggle(all, entry)) {
             self.note_with("Yer imlerine eklendi", 6, &[("Düzenle", format!("yer-imleri {url}"))]);
         } else {
             self.note("Yer iminden çıkarıldı", 4);
@@ -2512,7 +2607,7 @@ impl Desk {
     }
 
     fn show_text(&mut self, title: &str, text: &str) {
-        let id = self.add(TEXT_PAGE, title, self.active);
+        let id = self.add(TEXT_PAGE, title, self.active, 0);
         if let Some(tab) = self.tab(id) {
             tab.text = text.to_string();
         }
@@ -2529,14 +2624,15 @@ impl Desk {
             let file = self.current().and_then(|t| address::file_path(&t.url)).unwrap_or_default();
             PathBuf::from(file).parent().map(|p| p.to_path_buf()).unwrap_or_default()
         } else {
-            from_home(argument)
+            store::from_home(argument)
         };
         if !directory.is_dir() {
             self.note("Örnek: >izle ~/proje/src", 6);
             return;
         }
         self.note(&format!("İzleniyor: {}. Dosya değişince bu sekme yenilenecek. Durdurmak için yine >izle", directory.display()), 6);
-        self.watching = Some(Watch { tab: self.active, mark: watch::mark(&directory), directory });
+        self.watching = Some(Watch { tab: self.active, directory, mark: None });
+        self.scan();
     }
 
     /// Yalnızca açık sitenin çerezlerini ve sayfa içi depolarını siler.
@@ -2652,6 +2748,7 @@ impl Desk {
                     "uyuyor": t.page.is_none() && !native && !self.is_visible(t.id),
                     "uyanik": t.keep_awake,
                     "yukleniyor": t.loading,
+                    "kullanici": self.user_state(t.user),
                 })
             })
             .collect();
@@ -2718,9 +2815,11 @@ impl Desk {
             .iter()
             .map(|t| {
                 json!({
+                    "id": t.id,
                     "adres": t.url,
                     "baslik": t.title,
                     "etkin": t.id == self.active,
+                    "kullanici": self.user_state(t.user)[2],
                     "bellekte": t.page.is_some(),
                     "yukleniyor": t.loading,
                     "dolu_form": t.dirty,
@@ -2757,9 +2856,22 @@ impl Desk {
 }
 
 fn night(on: bool) -> String {
+    // Sayfanın güvenlik kuralı (CSP) <style> etiketini engelleyebilir, kurulan stil dosyasını engellemez
     format!(
-        "document.getElementById('tuy-gece')?.remove();
-         if ({on}) {{ const s = document.createElement('style'); s.id = 'tuy-gece'; s.textContent = {}; document.documentElement.append(s); }}",
+        "(() => {{
+           const key = Symbol.for('tuy-gece'), old = document[key];
+           if (old) document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== old);
+           document.getElementById('tuy-gece')?.remove();
+           if (!{on}) return;
+           const css = {};
+           try {{
+             const sheet = new CSSStyleSheet();
+             sheet.replaceSync(css);
+             document.adoptedStyleSheets = [...document.adoptedStyleSheets, document[key] = sheet];
+           }} catch (error) {{
+             document.documentElement.append(Object.assign(document.createElement('style'), {{ id: 'tuy-gece', textContent: css }}));
+           }}
+         }})()",
         json!(NIGHT)
     )
 }

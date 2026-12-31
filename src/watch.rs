@@ -13,7 +13,8 @@ const SKIPPED: &[&str] = &["node_modules", "target", "dist", "build", "__pycache
 pub struct Watch {
     pub tab: u64,
     pub directory: PathBuf,
-    pub mark: u64,
+    /// Son taramanın özeti; ilki bitmediyse yok
+    pub mark: Option<u64>,
 }
 
 /// Klasörün içeriğini özetler: dosya eklenince, silinince ya da değişince sonuç değişir.

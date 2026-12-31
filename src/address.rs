@@ -1,6 +1,6 @@
 //! Adres çubuğuna yazılanı yorumlar. GTK bilmez, saf metin işler.
 
-use crate::curl;
+use crate::{curl, store};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
@@ -43,7 +43,7 @@ pub fn interpret(text: &str, searches: &[(String, String)]) -> Input {
             return Input::Command(format!("api {text}"));
         }
     }
-    if let Some(url) = as_url(text) {
+    if let Some(url) = as_url(text).or_else(|| copied_path(text)) {
         return Input::Url(url);
     }
     if let Some((key, query)) = text.split_once(' ') {
@@ -78,11 +78,41 @@ pub fn target(argument: &str, directory: &str, searches: &[(String, String)]) ->
 /// `file://` adresinin diskteki yolu; başka adreslerde `None`.
 pub fn file_path(url: &str) -> Option<String> {
     let path = decode(url.strip_prefix("file://")?.split(['?', '#']).next()?);
-    // "/C:/x" -> "C:/x"
     match path.as_bytes() {
+        // "/C:/x" -> "C:/x"
         [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => Some(path[1..].to_string()),
-        _ => Some(path),
+        [b'/', ..] | [] => Some(path),
+        // "sunucu/klasör" -> "//sunucu/klasör"
+        _ => Some(format!("//{path}")),
     }
+}
+
+/// Diskteki yolun adresi; yol değilse `None`.
+fn file_url(text: &str) -> Option<String> {
+    let home = (text.starts_with("~/") || text.starts_with(r"~\")).then(|| store::from_home(text).to_string_lossy().to_string());
+    let text = home.as_deref().unwrap_or(text);
+    if text.starts_with('/') {
+        return Some(format!("file://{}", encode_path(text)));
+    }
+    // \\wsl$\Ubuntu\a.html -> file://wsl$/Ubuntu/a.html
+    if let Some(rest) = text.strip_prefix(r"\\") {
+        let rest = rest.replace('\\', "/");
+        let (host, path) = rest.split_once('/').filter(|(host, _)| !host.is_empty())?;
+        return Some(format!("file://{host}/{}", encode_path(path)));
+    }
+    // "C:\\site\\a.html" -> file:///C:/site/a.html
+    match text.as_bytes() {
+        [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic() => {
+            Some(format!("file:///{}:{}", &text[..1], encode_path(&text[2..].replace('\\', "/"))))
+        }
+        _ => None,
+    }
+}
+
+/// Windows'un "Yol olarak kopyala"sı yolu tırnak içinde verir.
+fn copied_path(text: &str) -> Option<String> {
+    let path = text.strip_prefix('"')?.strip_suffix('"')?;
+    file_url(path).filter(|_| path.contains('\\'))
 }
 
 pub fn fill(template: &str, query: &str) -> String {
@@ -90,7 +120,7 @@ pub fn fill(template: &str, query: &str) -> String {
 }
 
 /// Metin bir adresse tam URL'yi verir, aramaysa `None`.
-fn as_url(text: &str) -> Option<String> {
+pub fn as_url(text: &str) -> Option<String> {
     let lower = text.to_ascii_lowercase();
     for scheme in ["http://", "https://", "file://", "about:", "data:", "blob:"] {
         if lower.starts_with(scheme) {
@@ -100,15 +130,8 @@ fn as_url(text: &str) -> Option<String> {
     if lower == API_PAGE || (cfg!(not(gtk)) && OWN_PAGES.contains(&lower.as_str())) {
         return Some(lower);
     }
-    if text.starts_with('/') {
-        return Some(format!("file://{}", encode_path(text)));
-    }
-    // "C:\\site\\a.html" -> file:///C:/site/a.html
-    if let [drive, b':', b'\\' | b'/', ..] = text.as_bytes() {
-        if drive.is_ascii_alphabetic() {
-            let rest = text[2..].replace('\\', "/");
-            return Some(format!("file:///{}:{}", &text[..1], encode_path(&rest)));
-        }
+    if let Some(url) = file_url(text) {
+        return Some(url);
     }
     if text.contains(char::is_whitespace) {
         return None;
@@ -119,11 +142,13 @@ fn as_url(text: &str) -> Option<String> {
         return if is_port(port) { Some(format!("http://localhost:{rest}")) } else { None };
     }
     let authority = text.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.contains('@') {
-        return None; // e-posta
-    }
     let has_path = authority.len() < text.len();
-    let (host, port) = split_port(authority)?;
+    let (login, place) = authority.rsplit_once('@').unwrap_or(("", authority));
+    // "ad:şifre@site" adrestir, "ad@site" e-postadır
+    if authority.contains('@') && (!login.contains(':') || login.starts_with("mailto:")) {
+        return None;
+    }
+    let (host, port) = split_port(place)?;
     if host.starts_with('[') {
         return Some(format!("http://{text}"));
     }
@@ -193,11 +218,16 @@ fn is_ipv4(host: &str) -> bool {
         })
 }
 
+/// "https://ad:şifre@site:8443/x" -> ("https", "site:8443"). Ters bölüyü tarayıcılar gibi bölü sayar.
+fn authority_of(url: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '\\', '?', '#']).next()?;
+    Some((scheme, authority.rsplit('@').next()?))
+}
+
 /// URL'nin ana makine adı (portsuz).
 pub fn host_of(url: &str) -> &str {
-    let Some((_, rest)) = url.split_once("://") else { return "" };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let authority = authority.rsplit('@').next().unwrap_or("");
+    let Some((_, authority)) = authority_of(url) else { return "" };
     match split_port(authority) {
         Some((host, _)) => host,
         None => authority,
@@ -205,7 +235,7 @@ pub fn host_of(url: &str) -> &str {
 }
 
 /// Bu alan adına ait çerez `host` sitesine gönderilir mi? Baştaki nokta "alt alanlar da" demektir.
-#[cfg_attr(gtk, allow(dead_code))]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn cookie_applies(host: &str, domain: &str) -> bool {
     let clean = |s: &str| s.trim_matches(['[', ']']).to_ascii_lowercase();
     let (host, exact) = (clean(host), !domain.starts_with('.'));
@@ -227,9 +257,8 @@ pub fn site_name(url: &str) -> String {
 
 /// URL'nin portu; yazılmamışsa şemanınki.
 pub fn port_of(url: &str) -> Option<u16> {
-    let (scheme, rest) = url.split_once("://")?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let (_, port) = split_port(authority.rsplit('@').next().unwrap_or(""))?;
+    let (scheme, authority) = authority_of(url)?;
+    let (_, port) = split_port(authority)?;
     match (port, scheme) {
         ("", "http") => Some(80),
         ("", "https") => Some(443),
@@ -244,6 +273,13 @@ pub fn encode(text: &str) -> String {
 
 fn encode_path(text: &str) -> String {
     encode_except(text, b"-_.~/")
+}
+
+/// Elle yazılan istek adresi: boşluk, tırnak ve Türkçe harf, tarayıcıların yaptığı gibi kodlanır. Kodlanmış olana dokunulmaz.
+pub fn sendable(url: &str) -> String {
+    let start = url.find("://").map_or(0, |at| at + 3);
+    let path = url[start..].find(['/', '?', '#']).map_or(url.len(), |at| start + at);
+    format!("{}{}", &url[..path], encode_except(&url[path..], b"-_.~/%:?#[]@!$&'()*+,;="))
 }
 
 fn encode_except(text: &str, keep: &[u8]) -> String {
@@ -324,6 +360,9 @@ mod tests {
         assert_eq!(go(command), format!("komut:api {command}"));
         assert_eq!(go("curl :3000/x"), "komut:api curl :3000/x");
         assert!(go("curl nedir").starts_with("https://ara.test/"));
+        for command in ["curl -H 'Authorization: Bearer gizli'", "$ curl https://api.test/x -u ada:gizli", "curl --yeni 1 :3000/x -b a=1"] {
+            assert_eq!(go(command), format!("komut:api {command}"));
+        }
     }
 
     #[test]
@@ -333,6 +372,22 @@ mod tests {
         assert_eq!(file_path("file:///C:/site/a%20b.html?x").unwrap(), "C:/site/a b.html");
         assert_eq!(file_path("file:///home/x/i.html").unwrap(), "/home/x/i.html");
         assert!(file_path("https://a.test/").is_none());
+        // Windows'un ağ yolu, WSL klasörü ve "Yol olarak kopyala"sı arama motoruna gitmesin
+        assert_eq!(go(r"\\wsl$\Ubuntu\home\a b.html"), "file://wsl$/Ubuntu/home/a%20b.html");
+        assert_eq!(file_path("file://wsl$/Ubuntu/home/a%20b.html").unwrap(), "//wsl$/Ubuntu/home/a b.html");
+        assert_eq!(go("\"C:\\site\\a b.html\""), "file:///C:/site/a%20b.html");
+        assert_eq!(go("\"/etc/nginx\""), "https://ara.test/?q=%22%2Fetc%2Fnginx%22");
+        let home = encode_path(&store::home().to_string_lossy().replace('\\', "/"));
+        assert!(go("~/site/a b.html").ends_with(&format!("{}/site/a%20b.html", home.replace("%3A", ":"))));
+        assert_eq!(go("~"), "https://ara.test/?q=~");
+    }
+
+    #[test]
+    fn typed_request_addresses_are_sendable() {
+        assert_eq!(sendable("http://localhost:3000/ürün ara?ad=tüy kalem&f={\"a\":1}"), "http://localhost:3000/%C3%BCr%C3%BCn%20ara?ad=t%C3%BCy%20kalem&f=%7B%22a%22:1%7D");
+        for same in ["https://a.b/x%20y?q[]=1&u=http://c/#z", "http://[::1]:3000", "https://türkçe.com?a=1", "localhost"] {
+            assert_eq!(sendable(same), same);
+        }
     }
 
     #[test]
@@ -359,6 +414,10 @@ mod tests {
         assert_eq!(go("gh"), "https://ara.test/?q=gh");
         assert_eq!(go("std::vec"), "https://ara.test/?q=std%3A%3Avec");
         assert_eq!(go("a@b.com"), "https://ara.test/?q=a%40b.com");
+        assert_eq!(go("mailto:a@b.com"), "https://ara.test/?q=mailto%3Aa%40b.com");
+        // Şifre arama motoruna gitmesin
+        assert_eq!(go("ada:gizli@test.site.com/x"), "https://ada:gizli@test.site.com/x");
+        assert_eq!(go("ada:g@z:1@localhost:3000"), "http://ada:g@z:1@localhost:3000");
         assert_eq!(go("3.14"), "https://ara.test/?q=3.14");
         assert_eq!(go("javascript:alert(1)"), "https://ara.test/?q=javascript%3Aalert%281%29");
     }
@@ -392,6 +451,8 @@ mod tests {
         assert!(!is_loopback("127.evil.com"));
         assert!(!is_loopback("notlocalhost"));
         assert!(!is_loopback("192.168.1.1"));
+        // Tarayıcı ters bölüyü bölü sayar: burada gidilen yer evil.com'dur
+        assert_eq!((host_of(r"https://evil.com\@localhost/"), port_of(r"https://evil.com:8443\@localhost:1/")), ("evil.com", Some(8443)));
     }
 
     #[test]

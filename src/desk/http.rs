@@ -58,7 +58,7 @@ fn exchange_within(request: &Request, secs: u64, limit: u64) -> Result<(u16, Str
         .tls_config(tls)
         .build()
         .into();
-    let mut builder = ureq::http::Request::builder().method(request.method.as_str()).uri(&request.url);
+    let mut builder = ureq::http::Request::builder().method(request.method.as_str()).uri(address::sendable(&request.url));
     for (name, value) in curl::header_lines(&request.headers) {
         builder = builder.header(name, value);
     }
@@ -126,12 +126,12 @@ mod tests {
         });
         let answer = send(&Request {
             method: "PUT".to_string(),
-            url: format!("http://127.0.0.1:{port}/x"),
+            url: format!("http://127.0.0.1:{port}/x y?ad=ğ"),
             headers: "Content-Type: application/json\nX-Yetki: gizli".to_string(),
             body: "{\"a\":1}".to_string(),
         });
         let seen = server.join().unwrap().to_lowercase();
-        assert!(seen.starts_with("put /x http/1.1"));
+        assert!(seen.starts_with("put /x%20y?ad=%c4%9f http/1.1"), "{seen}");
         assert!(seen.contains("x-yetki: gizli"));
         assert!(answer["durum"].as_str().unwrap().starts_with("404 Not Found"), "{answer}");
         assert_eq!(answer["sinif"], "kotu");

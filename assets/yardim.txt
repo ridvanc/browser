@@ -14,6 +14,8 @@ Adres çubuğuna > ile başlayarak yaz (Ctrl+K).
   >sifre          Kayıtlı şifreler: ara, kopyala, sil
   >doldur         Bu sitenin kayıtlı şifresini doldur (Ctrl+Shift+L)
   >sifre-al       Chrome'un dışa aktardığı şifre dosyasını al
+  >kullanici      Sayfayı başka kullanıcıyla aç, girişi ayrı durur (Ctrl+Shift+K)
+  >kullanici admin      Adıyla aç     (>kullanici-adi ad adını değiştirir · >kullanici-sil siler)
   >not            Not defteri (Ctrl+Shift+Y), kendiliğinden kaydedilir
   >izle ~/proje   Dosya değişince bu sekmeyi yenile
   >oku            Okuma görünümü

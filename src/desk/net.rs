@@ -103,11 +103,7 @@ fn site(host: &str) -> &str {
     if host.parse::<std::net::IpAddr>().is_ok() || host.starts_with('[') {
         return host;
     }
-    let dots: Vec<usize> = host.rmatch_indices('.').map(|(i, _)| i).collect();
-    let country = host.rsplit('.').next().unwrap_or("").len() == 2;
-    let short = dots.len() > 1 && dots[0] - dots[1] - 1 <= 3;
-    let keep = if country && short { 2 } else { 1 };
-    dots.get(keep).map(|i| &host[i + 1..]).unwrap_or(host)
+    psl::domain_str(host).unwrap_or(host)
 }
 
 fn cut(mut text: String) -> String {
@@ -143,10 +139,17 @@ impl Log {
         entry.changed = true;
         self.items.push(entry);
         if self.items.len() > LIMIT {
-            self.items.drain(..LIMIT / 5);
-            self.reset = true;
+            self.drop_first(LIMIT / 5);
         }
         self.next
+    }
+
+    /// En eski `count` isteği bırakır.
+    fn drop_first(&mut self, count: usize) {
+        self.items.drain(..count);
+        let first = self.items.first().map_or(self.next + 1, |e| e.n);
+        self.open.retain(|_, n| *n >= first);
+        self.reset = true;
     }
 
     pub fn see(&mut self, seen: Seen) {
@@ -293,11 +296,10 @@ impl Log {
         while keep > 0 && (300..400).contains(&self.items[keep - 1].status) && matches!(self.items[keep - 1].kind, "belge" | "") {
             keep -= 1;
         }
-        self.items.drain(..keep);
+        self.drop_first(keep);
         if let Some(first) = self.items.first_mut() {
             first.kind = "belge";
         }
-        self.reset = true;
     }
 
     /// Motorun boyutunu ya da türünü bildirmediği yeni bitmiş istek var mı? Her istek için bir kez sorulur.
@@ -468,7 +470,9 @@ mod tests {
         assert_eq!(site("cdn.a.site.com"), "site.com");
         assert_eq!(site("www.site.com.tr"), "site.com.tr");
         assert_eq!(site("site.com.tr"), "site.com.tr");
-        assert_eq!(site("a.github.io"), "github.io");
+        assert_eq!((site("cdn.abc.io"), site("www.abc.io")), ("abc.io", "abc.io"));
+        // Ortak barındırmada her ad ayrı bir sitedir
+        assert_eq!(site("a.github.io"), "a.github.io");
         assert_eq!(site("localhost"), "localhost");
         assert_eq!(site("127.0.0.1"), "127.0.0.1");
     }

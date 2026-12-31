@@ -119,8 +119,13 @@ kbd { font: inherit; font-size: 11.5px; color: var(--soluk); white-space: nowrap
 .sekme .alan { flex: 0 1 auto; max-width: 60%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; color: var(--soluk); font-size: 12px; } .sekme .alan.kotu { color: var(--orta); font-weight: 400; }
 /* Yerel sunucunun kapısı, etkin olmasa da görünür */
 .sekme .kapi { flex: none; padding: 0 6px; border-radius: 6px; font: 11.5px/19px var(--sabit); color: var(--iyi); background: color-mix(in srgb, var(--iyi) 14%, transparent); }
+/* Ayrı kullanıcının sekmesi: üstünde renkli çizgi, içinde adı. Dar sekmede çizgi kalır. --ton numarasından gelir */
+.kisi { flex: none; max-width: 96px; min-height: 0; padding: 0 7px; border: 0; border-radius: 6px; font-size: 11.5px; font-weight: 600; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: hsl(var(--ton) 85% 80%); background: hsl(var(--ton) 70% 50% / .24); }
+[data-tema=acik] .kisi { color: hsl(var(--ton) 80% 25%); background: hsl(var(--ton) 75% 50% / .2); }
+.sekme.kisili::before { content: ""; position: absolute; top: 0; left: 9px; right: 9px; height: 2px; border-radius: 0 0 2px 2px; background: hsl(var(--ton) 75% 55%); }
+#kisi { margin-left: 9px; } #kisi:hover { background: hsl(var(--ton) 70% 50% / .38); }
 .sekme.adsiz .ad { display: none; } .sekme.adsiz .alan { flex: 1; max-width: none; color: var(--yazi); font-size: inherit; }
-.sekme.uyuyor .ad, .sekme.uyuyor img, .sekme.uyuyor > svg, .sekme.uyuyor .kapi { opacity: .5; }
+.sekme.uyuyor .ad, .sekme.uyuyor img, .sekme.uyuyor > svg, .sekme.uyuyor .kapi, .sekme.uyuyor .kisi { opacity: .5; }
 .sekme button[data-simge] { min-height: 22px; height: 22px; width: 22px; border-radius: 7px; color: var(--soluk); visibility: hidden; }
 .sekme:hover button[data-simge], .sekme.etkin button[data-simge] { visibility: visible; }
 .sekme button:hover { background: var(--kabarik); color: var(--yazi); }
@@ -129,9 +134,10 @@ kbd { font: inherit; font-size: 11.5px; color: var(--soluk); white-space: nowrap
 /* Sekmeler sığmayınca da yeni sekme düğmesi görünür kalır */
 #sekmeler > button { position: sticky; right: 0; margin-left: 2px; color: var(--soluk); background: var(--zemin); } #sekmeler > button:hover { background: var(--kabarik); }
 /* Yer kalmayınca etkin olmayan sekme yalnızca simgesiyle durur */
-@container (max-width: 74px) { .sekme .ad, .sekme .kapi, .sekme button { display: none !important; } .sekme > :first-child { margin: 0 auto; } }
-@container (max-width: 120px) { .sekme .kapi { display: none; } }
+@container (max-width: 74px) { .sekme .ad, .sekme .kapi, .sekme .kisi, .sekme button { display: none !important; } .sekme > :first-child { margin: 0 auto; } }
+@container (max-width: 200px) { .kisi + .kapi { display: none; } } @container (max-width: 120px) { .sekme .kapi { display: none; } .sekme .kisi { max-width: 40px; } }
 @container (max-width: 210px) { .etkin .alan { max-width: none; flex: 1; } .etkin .ad:has(+ .alan) { display: none; } }
+@container (max-width: 250px) { .kisi + .alan { max-width: none; flex: 1; } .ad:has(+ .kisi + .alan) { display: none; } }
 main { flex: 1; min-height: 0; display: flex; gap: var(--ara); padding: 0 var(--ara); }
 main > #sekmeler { flex: none; width: 206px; margin: 0; flex-direction: column; align-items: stretch; gap: 2px; overflow: auto; }
 main > #sekmeler .sekme { flex: none; width: auto; min-width: 0; margin: 0; }

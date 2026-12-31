@@ -1,6 +1,7 @@
 //! API istemcisinin kayıtlı istekleri ve ortam değişkenleri. Bellekte tutulmaz, gerektikçe dosyadan okunur.
 
 use crate::curl::Request;
+use crate::store;
 use serde_json::{Value, json};
 
 #[derive(Debug, Default, PartialEq)]
@@ -42,10 +43,10 @@ impl Saved {
         }
     }
 
-    /// Tam adıyla, yoksa adının başıyla; büyük küçük harf fark etmez.
+    /// Tam adıyla, yoksa adının başıyla; büyük küçük ve Türkçe harf fark etmez.
     pub fn find(&self, name: &str) -> Option<&(String, Request)> {
-        let name = name.to_lowercase();
-        let by = |test: &dyn Fn(&str) -> bool| self.requests.iter().find(|(other, _)| test(&other.to_lowercase()));
+        let name = store::plain(name);
+        let by = |test: &dyn Fn(&str) -> bool| self.requests.iter().find(|(other, _)| test(&store::plain(other)));
         by(&|other| other == name).or_else(|| by(&|other| !name.is_empty() && other.starts_with(&name)))
     }
 }

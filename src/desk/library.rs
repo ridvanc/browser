@@ -3,6 +3,7 @@
 
 use super::popup::{self, Entry as Row, item, item_if};
 use super::*;
+use std::rc::Rc;
 use tao::window::Fullscreen;
 
 pub struct Download {
@@ -150,14 +151,10 @@ impl Desk {
             }
             "tarama-sil" => self.clear_browsing(flag(1), flag(2), flag(3)),
             "imi-yaz" => self.write_bookmark(&text(1), &text(2), &text(3), &text(4)),
-            "imi-sil" => {
-                self.bookmarks.retain(|page| page.url != text(1));
-                self.save_bookmarks();
-            }
+            "imi-sil" => self.change_bookmarks(|all| all.retain(|page| page.url != text(1))),
             "klasor-sil" => {
                 let (folder, inside) = (text(1), format!("{}/", text(1)));
-                self.bookmarks.retain(|page| page.extra != folder && !page.extra.starts_with(&inside));
-                self.save_bookmarks();
+                self.change_bookmarks(|all| all.retain(|page| page.extra != folder && !page.extra.starts_with(&inside)));
             }
             "imi-al" => match parts.get(1).and_then(|v| v.as_u64()).and_then(|at| self.sources.get(at as usize)) {
                 Some((_, path)) => self.import_bookmarks(path.clone()),
@@ -220,6 +217,7 @@ impl Desk {
             _ => item("Yanımda aç (ekranı böl)", &run("yanina")),
         });
         rows.push(item("Sekmeyi çoğalt", &run("cogalt")));
+        rows.push(self.user_row(id));
         if site {
             rows.push(item_if(awake && !self.is_visible(id), "Uyut (belleği boşalt)", &run("uyut")));
             rows.push(item(if tab.keep_awake { "Uyutulabilsin" } else { "Hiç uyutma" }, &run("uyanik")));
@@ -247,13 +245,18 @@ impl Desk {
             },
             "cogalt" => {
                 let (url, title, scroll, text) = (self.tabs[at].url.clone(), self.tabs[at].title.clone(), self.tabs[at].scroll, self.tabs[at].text.clone());
-                let copy = self.add(&url, &title, id);
+                let copy = self.add(&url, &title, id, self.tabs[at].user);
                 if let Some(tab) = self.tab(copy) {
                     (tab.scroll, tab.text) = (scroll, text);
                 }
                 self.select(copy);
             }
             "yanina" => self.open_beside(id),
+            "kullanici-adi" => {
+                self.select(id);
+                self.rename_user("");
+            }
+            "kullanici-sil" => self.remove_user(id, ""),
             "uyut" if !self.is_visible(id) => {
                 self.sleep(id);
                 self.soon(1200);
@@ -269,7 +272,11 @@ impl Desk {
                 let leaving: Vec<u64> = self.tabs[first..].iter().map(|t| t.id).filter(|other| *other != id).collect();
                 leaving.into_iter().for_each(|other| self.close(other));
             }
-            _ => {}
+            _ => {
+                if let Some(who) = action.strip_prefix("kullanici:") {
+                    self.open_as(id, who);
+                }
+            }
         }
     }
 
@@ -303,9 +310,10 @@ impl Desk {
 
     // --- Yer imleri ---
 
-    pub fn save_bookmarks(&mut self) {
-        store::save(&self.paths.bookmarks(), &store::format_pages(&self.bookmarks));
+    pub fn change_bookmarks<T>(&mut self, change: impl FnOnce(&mut Vec<Entry>) -> T) -> T {
+        let result = store::change_bookmarks(&self.paths.bookmarks(), &mut self.bookmarks, change);
         self.show_own();
+        result
     }
 
     /// `old` boşsa yeni kayıttır.
@@ -316,10 +324,11 @@ impl Desk {
         };
         let folder = folder.split('/').map(|part| part.trim()).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("/");
         let page = Entry { extra: folder, ..Entry::new(&url, title.trim()) };
-        let at = self.bookmarks.iter().position(|b| b.url == old);
-        self.bookmarks.retain(|b| b.url != old && b.url != url);
-        self.bookmarks.insert(at.unwrap_or(self.bookmarks.len()).min(self.bookmarks.len()), page);
-        self.save_bookmarks();
+        self.change_bookmarks(|all| {
+            let at = all.iter().position(|b| b.url == old);
+            all.retain(|b| b.url != old && b.url != url);
+            all.insert(at.unwrap_or(all.len()).min(all.len()), page);
+        });
     }
 
     /// Adres verilirse o kaydın düzenleme alanı açılır.
@@ -334,7 +343,7 @@ impl Desk {
     /// `>yer-imi-al`: bulunan tek tarayıcıdan hemen alır, birden çoksa sayfasını açar.
     pub fn bring_bookmarks(&mut self, argument: &str) {
         if !argument.is_empty() {
-            return self.import_bookmarks(from_home(argument));
+            return self.import_bookmarks(store::from_home(argument));
         }
         self.sources = import::sources(&store::home());
         match self.sources.as_slice() {
@@ -354,12 +363,11 @@ impl Desk {
         match import::read(&path) {
             Ok(found) => {
                 let all = found.len();
-                let added = import::add(&mut self.bookmarks, found);
+                let added = self.change_bookmarks(|all| import::add(all, found));
                 // Alınanlar hemen görünsün
                 if added > 0 && !self.settings.bookmark_bar {
                     self.change_setting("yer_imi_cubugu", "evet");
                 }
-                self.save_bookmarks();
                 let rest = if added < all { format!(", {} tanesi zaten vardı", all - added) } else { String::new() };
                 self.note(&format!("{added} yer imi alındı{rest}"), 7);
             }
@@ -568,7 +576,7 @@ impl Desk {
             self.save_downloads();
         }
         if cookies {
-            if let Err(error) = self.ui.clear_all_browsing_data() {
+            if let Err(error) = self.clear_everyone() {
                 return self.note(&format!("Çerezler silinemedi: {error}"), 8);
             }
         }
@@ -598,16 +606,19 @@ impl Desk {
             return;
         }
         let path = self.paths.settings();
-        // Okunamayan dosyanın (başka kodlamayla kaydedilmiş olabilir) üstüne yazılmaz
-        let old = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(error) => {
+        // Harfleri çözülemeyen dosyanın üstüne yazılmaz: açıklamaları ve adresleri bozulur
+        let old = match store::read(&path) {
+            Ok(text) if text.contains('\u{fffd}') => Err("UTF-8 olarak kaydedilmemiş".to_string()),
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            other => Ok(other.unwrap_or_default()),
+        };
+        let text = match old {
+            Ok(old) => store::put_setting(&old, key, value),
+            Err(reason) => {
                 self.show_own();
-                return self.note(&format!("Ayar dosyası okunamadı, değişiklik kaydedilmedi: {error}"), 8);
+                return self.note(&format!("Ayar dosyası okunamadı, değişiklik kaydedilmedi: {reason}"), 8);
             }
         };
-        let text = store::put_setting(&old, key, value);
         store::save(&path, &text);
         self.apply(store::parse_settings(&text));
         self.show_own();
@@ -688,8 +699,8 @@ impl Desk {
     pub fn typed(&mut self, text: &str) {
         use std::sync::atomic::Ordering;
         self.typed = text.to_string();
-        let start = text.trim().to_lowercase();
-        self.hints.retain(|hint| hint.to_lowercase().starts_with(&start));
+        let start = store::plain(text.trim());
+        self.hints.retain(|hint| store::plain(hint).starts_with(&start));
         self.show_rows();
         let turn = self.typing.fetch_add(1, Ordering::Relaxed) + 1;
         if self.private || !self.settings.hints {
@@ -727,7 +738,7 @@ impl Desk {
 
     fn show_rows(&mut self) {
         let open: Vec<(u64, Entry)> =
-            self.tabs.iter().filter(|t| t.id != self.active && !is_native(&t.url)).map(|t| (t.id, Entry::new(&t.url, &t.title))).collect();
+            self.tabs.iter().filter(|t| t.id != self.active && !is_native(&t.url)).map(|t| (t.id, Entry::new(&t.url, &self.users.mark(t.user, &t.title)))).collect();
         let mut rows = omnibox::rows(&self.typed, &self.settings.searches, &open, &self.bookmarks, &self.history, &self.hints);
         rows.retain(|row| row.kind != "komut" || !MISSING.contains(&row.value.trim_start_matches('>').trim()));
         let rows: Vec<Value> = rows.iter().map(|row| row.json()).collect();

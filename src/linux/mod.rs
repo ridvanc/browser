@@ -8,6 +8,7 @@ mod commands;
 mod ffi;
 mod start;
 mod ui;
+mod user;
 mod web;
 
 use crate::{address, store};
@@ -68,6 +69,7 @@ extern "C" fn on_command_line(_gtk: P, line: P, data: P) -> i32 {
     let app = app(data);
     let first = app.ui.get().window.is_null();
     if first {
+        user::erase_removed(app);
         web::load_filter(app);
         ui::build_window(app);
         if app.settings.restore_session && !app.private {

@@ -101,7 +101,7 @@ impl Desk {
                 }
             }
             "sayfa" | "api" | "hata" => {
-                let blank = self.add("", "", id);
+                let blank = self.add("", "", id, 0);
                 self.put_beside(id, blank);
             }
             _ => self.note("Bu sayfa bölünmüş ekranda açılmaz", 5),

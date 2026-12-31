@@ -247,7 +247,7 @@ pub fn listen(paths: &Paths, handle: impl Fn(Vec<String>) -> String + Send + 'st
     let Ok(listener) = TcpListener::bind(("127.0.0.1", 0)) else { return };
     let Ok(address) = listener.local_addr() else { return };
     let token = random();
-    store::save(&door(paths), &format!("{} {token}", address.port()));
+    store::save_quick(&door(paths), &format!("{} {token}", address.port()));
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };

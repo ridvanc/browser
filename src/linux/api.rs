@@ -11,7 +11,6 @@ use std::cell::Cell;
 
 const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
-
 struct Screen {
     app: P,
     method: P,
@@ -22,6 +21,8 @@ struct Screen {
     response_headers: P,
     response: P,
     started: Cell<i64>,
+    /// Adres kutusundaki yazının son uzunluğu
+    typed: Cell<usize>,
     message: Cell<P>,
     /// Ekran kapansa da yoldaki yanıtlar gelene kadar bu kutu yaşamalı
     pending: Cell<u32>,
@@ -50,7 +51,7 @@ pub fn build(app: &App) -> P {
         let bar = gtk_box_new(HORIZONTAL, 8);
         let method = gtk_combo_box_text_new();
         for name in METHODS {
-            gtk_combo_box_text_append_text(method, c(name).as_ptr());
+            gtk_combo_box_text_append(method, c(name).as_ptr(), c(name).as_ptr());
         }
         let url = gtk_entry_new();
         gtk_entry_set_placeholder_text(url, c(":3000/api/... ya da DevTools'tan kopyalanan cURL komutunu yapıştır").as_ptr());
@@ -95,6 +96,7 @@ pub fn build(app: &App) -> P {
             response_headers,
             response,
             started: Cell::new(0),
+            typed: Cell::new(0),
             message: Cell::new(NULL),
             pending: Cell::new(0),
             closed: Cell::new(false),
@@ -168,10 +170,14 @@ pub fn get_text(view: P) -> String {
 }
 
 fn fill(screen: &Screen, request: &Request) {
-    let method = METHODS.iter().position(|m| *m == request.method).unwrap_or(0);
+    let method = c(&request.method);
     let body = curl::pretty_json(&request.body).unwrap_or(request.body.clone());
     unsafe {
-        gtk_combo_box_set_active(screen.method, method as i32);
+        // Listede olmayan yöntem (PROPFIND, PURGE) eklenir
+        if gtk_combo_box_set_active_id(screen.method, method.as_ptr()) == 0 {
+            gtk_combo_box_text_append(screen.method, method.as_ptr(), method.as_ptr());
+            gtk_combo_box_set_active_id(screen.method, method.as_ptr());
+        }
         gtk_entry_set_text(screen.url, c(&request.url).as_ptr());
     }
     set_text(screen.headers, &request.headers);
@@ -195,7 +201,9 @@ fn read(screen: &Screen) -> Request {
 
 extern "C" fn on_url_typed(entry: P, data: P) {
     let typed = text(unsafe { gtk_entry_get_text(entry) });
-    if let Some(request) = curl::parse(&typed) {
+    let before = screen(data).typed.replace(typed.len());
+    // Yalnızca yapıştırılan: elle yazılan cURL daha ilk harfinde forma dökülmesin
+    if let Some(request) = curl::parse(&typed).filter(|_| typed.len() > before + 4) {
         // "changed" içinde metni değiştirmek GTK'yı şaşırtır; olay bitince yap
         let job = Box::new((data, request));
         let screen = screen(data);
@@ -257,7 +265,7 @@ extern "C" fn on_send(_: P, data: P) {
     let request = read(screen);
     unsafe {
         let message = if request.url.starts_with("http") {
-            soup_message_new(c(&request.method).as_ptr(), c(&request.url).as_ptr())
+            soup_message_new(c(&request.method).as_ptr(), c(&address::sendable(&request.url)).as_ptr())
         } else {
             NULL
         };
@@ -266,7 +274,8 @@ extern "C" fn on_send(_: P, data: P) {
             return;
         }
         if !app.private {
-            store::save(&app.paths.request(), &curl::format(&request));
+            let kept = Request { headers: curl::without_cookies(&request.headers), ..request.clone() };
+            store::save_quick(&app.paths.request(), &curl::format(&kept));
         }
         if !request.body.is_empty() {
             let bytes = g_bytes_new(request.body.as_ptr(), request.body.len());
